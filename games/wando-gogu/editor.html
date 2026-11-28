@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Wando &amp; Gogu — AI Decision Tree Editor</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: system-ui, sans-serif;
+        background: #11161f;
+        color: #e8ecf1;
+        display: flex;
+        height: 100vh;
+        overflow: hidden;
+      }
+      button {
+        font-family: inherit;
+        cursor: pointer;
+      }
+      #palette {
+        width: 230px;
+        flex: none;
+        background: #161c28;
+        border-right: 1px solid #2a3344;
+        padding: 12px;
+        overflow-y: auto;
+      }
+      #palette h2 {
+        font-size: 13px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: #8fa0b8;
+        margin: 16px 0 8px;
+      }
+      #palette h2:first-child {
+        margin-top: 0;
+      }
+      .palette-block {
+        display: block;
+        width: 100%;
+        text-align: left;
+        padding: 7px 10px;
+        margin-bottom: 4px;
+        border-radius: 6px;
+        border: 1px solid #2a3344;
+        background: #1c2433;
+        color: #e8ecf1;
+        font-size: 13px;
+      }
+      .palette-block:hover {
+        background: #26304400;
+        border-color: #5ad1ff;
+      }
+      #main {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+      }
+      #toolbar {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 14px;
+        background: #161c28;
+        border-bottom: 1px solid #2a3344;
+      }
+      #toolbar select,
+      #toolbar input[type='text'] {
+        background: #1c2433;
+        border: 1px solid #2a3344;
+        color: #e8ecf1;
+        border-radius: 6px;
+        padding: 6px 8px;
+        font-size: 13px;
+      }
+      #toolbar button {
+        background: #2a3344;
+        border: 1px solid #3a4356;
+        color: #e8ecf1;
+        border-radius: 6px;
+        padding: 6px 12px;
+        font-size: 13px;
+      }
+      #toolbar button.primary {
+        background: #5ad1ff;
+        border-color: #5ad1ff;
+        color: #0a1622;
+        font-weight: bold;
+      }
+      #toolbar .spacer {
+        flex: 1;
+      }
+      #status {
+        font-size: 12px;
+        color: #8fa0b8;
+        min-width: 140px;
+      }
+      #canvas-wrap {
+        position: relative;
+        flex: 1;
+        overflow: auto;
+        background: radial-gradient(circle, #1a202c 1px, transparent 1px) 0 0 / 22px 22px, #11161f;
+      }
+      #canvas {
+        position: relative;
+        width: 2400px;
+        height: 1600px;
+      }
+      svg#wires {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+      }
+      .node {
+        position: absolute;
+        width: 190px;
+        background: #1c2433;
+        border: 2px solid #3a4356;
+        border-radius: 8px;
+        padding: 8px 10px;
+        font-size: 12px;
+        user-select: none;
+        cursor: grab;
+      }
+      .node.root {
+        border-color: #ffcc33;
+      }
+      .node.kind-composite {
+        border-color: #5ad1ff;
+      }
+      .node.kind-condition {
+        border-color: #ffd23f;
+      }
+      .node.kind-action {
+        border-color: #3ddc73;
+      }
+      .node .label {
+        font-weight: bold;
+        margin-bottom: 4px;
+      }
+      .node .param-row {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        margin-top: 3px;
+      }
+      .node .param-row label {
+        flex: none;
+        color: #8fa0b8;
+        font-size: 10px;
+      }
+      .node .param-row input,
+      .node .param-row select {
+        flex: 1;
+        min-width: 0;
+        background: #11161f;
+        border: 1px solid #2a3344;
+        color: #e8ecf1;
+        border-radius: 4px;
+        padding: 2px 4px;
+        font-size: 11px;
+      }
+      .node .port {
+        position: absolute;
+        left: 50%;
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: #8fa0b8;
+        border: 2px solid #11161f;
+        transform: translateX(-50%);
+        cursor: crosshair;
+      }
+      .node .port.in {
+        top: -7px;
+      }
+      .node .port.out {
+        bottom: -7px;
+      }
+      .node .port:hover {
+        background: #5ad1ff;
+      }
+      .node .delete-btn {
+        position: absolute;
+        top: -8px;
+        right: -8px;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: #ff5a5a;
+        color: #fff;
+        border: none;
+        font-size: 11px;
+        line-height: 18px;
+        text-align: center;
+        padding: 0;
+      }
+      #assignments-panel {
+        flex: none;
+        padding: 10px 14px;
+        background: #161c28;
+        border-top: 1px solid #2a3344;
+        display: flex;
+        gap: 16px;
+        align-items: center;
+        font-size: 13px;
+      }
+      #assignments-panel select {
+        background: #1c2433;
+        border: 1px solid #2a3344;
+        color: #e8ecf1;
+        border-radius: 6px;
+        padding: 4px 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="palette">
+      <h2>Composites</h2>
+      <div data-category="composite"></div>
+      <h2>Conditions</h2>
+      <div data-category="condition"></div>
+      <h2>Actions</h2>
+      <div data-category="action"></div>
+    </div>
+    <div id="main">
+      <div id="toolbar">
+        <select id="tree-select"></select>
+        <button id="new-tree-btn">New Tree</button>
+        <button id="save-tree-btn" class="primary">Save Tree</button>
+        <div class="spacer"></div>
+        <span id="status"></span>
+      </div>
+      <div id="canvas-wrap">
+        <div id="canvas">
+          <svg id="wires"></svg>
+        </div>
+      </div>
+      <div id="assignments-panel"></div>
+    </div>
+    <script type="module" src="editorMain.js"></script>
+  </body>
+</html>

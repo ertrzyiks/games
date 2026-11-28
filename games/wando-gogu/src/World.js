@@ -1,7 +1,9 @@
-import { aiStep, aceStep, attackOnlyStep, towerStep } from './ai.js'
+import { aiStep, attackOnlyStep } from './ai.js'
 import { Creep, randomLaneX } from './entities/Creep.js'
 import { createEffectsSystem } from './effects.js'
 import { createRubbleMesh } from './visuals.js'
+import { runTree } from './aiTrees/interpreter.js'
+import { getTreeForUnitType } from './aiTrees/registry.js'
 import {
   TEAM,
   BASE_Z,
@@ -50,6 +52,13 @@ export class World {
     // long match doesn't grow this unboundedly; the HUD only ever shows the
     // last few anyway.
     this.eventLog = []
+    // Decision trees for creep/tower/ace behavior — see aiTrees/registry.js.
+    // Looked up once (not per-tick): editor.html edits the committed JSON
+    // files directly, so picking up a change means reloading the page,
+    // same as any other source edit.
+    this._creepTree = getTreeForUnitType('creep')
+    this._towerTree = getTreeForUnitType('tower')
+    this._aceTree = getTreeForUnitType('ace')
   }
 
   addHero(hero) {
@@ -70,7 +79,7 @@ export class World {
     }
   }
 
-  // Stops shooting happens for free (towerStep already skips !alive units)
+  // Stops shooting happens for free (runTree already skips !alive units)
   // — this just adds the visual: swap the tower out for a rubble pile
   // instead of leaving a dead-but-still-standing tower, plus gold.
   _onTowerDestroyed(tower) {
@@ -208,19 +217,23 @@ export class World {
         if (!hero.isPlayer && now >= hero.deadUntil) hero.respawn(now)
         continue
       }
+      // Mob types/towers/the ace run a data-driven decision tree (see
+      // aiTrees/) instead of hard-coded logic, so their behavior is
+      // editable via editor.html without a code change. Ally bot heroes
+      // are unaffected, still the original hard-coded aiStep.
       if (hero.isAce) {
-        aceStep(hero, this, now, dt)
+        runTree(this._aceTree, hero, this, now, dt)
       } else {
         aiStep(hero, this, now, dt)
       }
     }
 
     for (const creep of this.creeps) {
-      aiStep(creep, this, now, dt)
+      runTree(this._creepTree, creep, this, now, dt)
     }
 
     for (const tower of this.towers) {
-      towerStep(tower, this, now)
+      runTree(this._towerTree, tower, this, now, dt)
     }
     for (const stronghold of Object.values(this.strongholds)) {
       attackOnlyStep(stronghold, this, now)

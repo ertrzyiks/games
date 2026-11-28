@@ -84,7 +84,7 @@ ROLE_ORDER.forEach((role, i) => {
 })
 
 // Just one enemy hero — a single aggressive "ace" instead of a mirrored
-// 5-hero squadron, with its own distinct AI (ai.js's aceStep) rather than
+// 5-hero squadron, with its own distinct AI (a decision tree, see aiTrees/) rather than
 // the generic bot-hero chase loop every creep and ally bot still uses.
 // Spawns (and respawns) exactly at its own base, not offset forward like
 // the other heroes.

@@ -1,0 +1,91 @@
+{
+  "id": "creep-default",
+  "name": "Mob — Chase and Attack",
+  "root": {
+    "id": "n1",
+    "type": "all",
+    "params": {},
+    "children": [
+      {
+        "id": "n2",
+        "type": "action",
+        "params": {
+          "radius": 14
+        },
+        "block": "acquire-nearest-enemy"
+      },
+      {
+        "id": "n3",
+        "type": "selector",
+        "params": {},
+        "children": [
+          {
+            "id": "n4",
+            "type": "sequence",
+            "params": {},
+            "children": [
+              {
+                "id": "n5",
+                "type": "condition",
+                "params": {},
+                "block": "target-in-attack-range"
+              },
+              {
+                "id": "n6",
+                "type": "action",
+                "params": {},
+                "block": "basic-attack"
+              }
+            ]
+          },
+          {
+            "id": "n7",
+            "type": "action",
+            "params": {},
+            "block": "seek-target"
+          },
+          {
+            "id": "n8",
+            "type": "action",
+            "params": {},
+            "block": "seek-objective"
+          }
+        ]
+      }
+    ]
+  },
+  "layout": {
+    "n2": {
+      "x": 290,
+      "y": 40
+    },
+    "n5": {
+      "x": 750,
+      "y": 160.12
+    },
+    "n6": {
+      "x": 750,
+      "y": 280.24
+    },
+    "n4": {
+      "x": 520,
+      "y": 160.12
+    },
+    "n7": {
+      "x": 520,
+      "y": 280.24
+    },
+    "n8": {
+      "x": 520,
+      "y": 400.36
+    },
+    "n3": {
+      "x": 290,
+      "y": 160.12
+    },
+    "n1": {
+      "x": 80,
+      "y": 80
+    }
+  }
+}

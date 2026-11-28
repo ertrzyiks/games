@@ -1,0 +1,218 @@
+{
+  "id": "ace-default",
+  "name": "Ace — Aggressive Hunter",
+  "root": {
+    "id": "n1",
+    "type": "all",
+    "params": {},
+    "children": [
+      {
+        "id": "n2",
+        "type": "action",
+        "params": {
+          "radius": 2.2
+        },
+        "block": "collision-death"
+      },
+      {
+        "id": "n3",
+        "type": "selector",
+        "params": {},
+        "children": [
+          {
+            "id": "n4",
+            "type": "action",
+            "params": {
+              "radius": 90
+            },
+            "block": "acquire-player"
+          },
+          {
+            "id": "n5",
+            "type": "action",
+            "params": {
+              "radius": 90
+            },
+            "block": "acquire-nearest-enemy"
+          }
+        ]
+      },
+      {
+        "id": "n6",
+        "type": "selector",
+        "params": {},
+        "children": [
+          {
+            "id": "n7",
+            "type": "sequence",
+            "params": {},
+            "children": [
+              {
+                "id": "n8",
+                "type": "condition",
+                "params": {
+                  "distance": 6
+                },
+                "block": "distance-to-target-below"
+              },
+              {
+                "id": "n9",
+                "type": "action",
+                "params": {
+                  "distance": 20
+                },
+                "block": "flee-target"
+              }
+            ]
+          },
+          {
+            "id": "n10",
+            "type": "action",
+            "params": {},
+            "block": "seek-target"
+          },
+          {
+            "id": "n11",
+            "type": "action",
+            "params": {},
+            "block": "seek-objective"
+          }
+        ]
+      },
+      {
+        "id": "n12",
+        "type": "action",
+        "params": {},
+        "block": "fly-forward"
+      },
+      {
+        "id": "n13",
+        "type": "sequence",
+        "params": {},
+        "children": [
+          {
+            "id": "n14",
+            "type": "condition",
+            "params": {},
+            "block": "target-in-attack-range"
+          },
+          {
+            "id": "n15",
+            "type": "action",
+            "params": {},
+            "block": "basic-attack"
+          }
+        ]
+      },
+      {
+        "id": "n16",
+        "type": "sequence",
+        "params": {},
+        "children": [
+          {
+            "id": "n17",
+            "type": "condition",
+            "params": {
+              "distance": 26
+            },
+            "block": "distance-to-target-below"
+          },
+          {
+            "id": "n18",
+            "type": "action",
+            "params": {
+              "cooldownMs": 6000
+            },
+            "block": "fire-rocket"
+          }
+        ]
+      },
+      {
+        "id": "n19",
+        "type": "action",
+        "params": {
+          "cooldownMs": 7000
+        },
+        "block": "activate-turbo"
+      }
+    ]
+  },
+  "layout": {
+    "n2": {
+      "x": 290,
+      "y": 40
+    },
+    "n4": {
+      "x": 520,
+      "y": 160.12
+    },
+    "n5": {
+      "x": 520,
+      "y": 280.24
+    },
+    "n3": {
+      "x": 290,
+      "y": 160.12
+    },
+    "n8": {
+      "x": 750,
+      "y": 280.24
+    },
+    "n9": {
+      "x": 750,
+      "y": 400.35999999999996
+    },
+    "n7": {
+      "x": 520,
+      "y": 280.24
+    },
+    "n10": {
+      "x": 520,
+      "y": 400.35999999999996
+    },
+    "n11": {
+      "x": 520,
+      "y": 520.48
+    },
+    "n6": {
+      "x": 290,
+      "y": 280.24
+    },
+    "n12": {
+      "x": 290,
+      "y": 400.36
+    },
+    "n14": {
+      "x": 520,
+      "y": 520.48
+    },
+    "n15": {
+      "x": 520,
+      "y": 640.6
+    },
+    "n13": {
+      "x": 290,
+      "y": 520.48
+    },
+    "n17": {
+      "x": 520,
+      "y": 640.6
+    },
+    "n18": {
+      "x": 520,
+      "y": 760.72
+    },
+    "n16": {
+      "x": 290,
+      "y": 640.6
+    },
+    "n19": {
+      "x": 290,
+      "y": 760.72
+    },
+    "n1": {
+      "x": 80,
+      "y": 80
+    }
+  }
+}
