@@ -98,29 +98,29 @@ export function createHud(container) {
     icon.fill.style.background = frac > 0 ? icon.color : '#2a2a2a'
   }
 
-  // Wando's own HP — a half-circle dial (dome, flat edge down) with fixed
-  // green/yellow/red danger zones and a needle pointing at her current HP
-  // fraction, replacing the earlier plain bar. The number inside is her
-  // absolute remaining HP points, not a bare fraction.
+  // Wando's own HP — just a thick red donut slice (half ring, flat edge
+  // down) that drains from its right end toward the left as she loses HP,
+  // over a faint red track showing what's missing.
+  // The number inside is her absolute remaining HP points.
   const hpGaugeWrap = document.createElement('div')
-  // Stacked above the ability/fire buttons (bottom:20px, 70px tall), which
-  // already occupy the very bottom-right corner, rather than overlapping
-  // them.
-  hpGaugeWrap.style.cssText = 'position:absolute;right:10px;bottom:96px;width:160px;height:100px'
+  // Bottom-left corner, above the bottom-center action row's height
+  // (bottom:20px, 70px tall). 128px wide (viewBox scaled down from 160) so
+  // it stays clear of the centered Shop button at the same height on a
+  // 390px-wide phone.
+  hpGaugeWrap.style.cssText =
+    'position:absolute;left:10px;bottom:96px;width:128px;height:80px;' +
+    'filter:drop-shadow(0 0 4px rgba(0,0,0,0.8))'
   hpGaugeWrap.innerHTML =
-    '<svg viewBox="0 0 160 100" width="160" height="100">' +
-    '<path d="M10,84 A70,70 0 0 1 150,84 Z" fill="rgba(0,0,0,0.55)" stroke="#cfd8e3" stroke-width="2"/>' +
-    '<path d="M18,84 A62,62 0 0 1 49,30.3" fill="none" stroke="#ff4d4d" stroke-width="12"/>' +
-    '<path d="M49,30.3 A62,62 0 0 1 111,30.3" fill="none" stroke="#ffd23f" stroke-width="12"/>' +
-    '<path d="M111,30.3 A62,62 0 0 1 142,84" fill="none" stroke="#3ddc73" stroke-width="12"/>' +
-    '<line class="hp-gauge-needle" x1="80" y1="84" x2="32" y2="84" stroke="#fff" stroke-width="3" ' +
-    'stroke-linecap="round" style="transform-origin:80px 84px"/>' +
-    '<circle cx="80" cy="84" r="5" fill="#fff"/>' +
-    '<text class="hp-gauge-number" x="80" y="62" text-anchor="middle" font-size="24" font-weight="bold" ' +
+    '<svg viewBox="0 0 160 100" width="128" height="80">' +
+    '<path d="M18,84 A62,62 0 0 1 142,84" fill="none" stroke="rgba(255,59,59,0.22)" stroke-width="16"/>' +
+    // pathLength=100 so the dash offset is simply (100 - HP%).
+    '<path class="hp-gauge-fill" d="M18,84 A62,62 0 0 1 142,84" pathLength="100" fill="none" ' +
+    'stroke="#ff3b3b" stroke-width="16" stroke-dasharray="100" stroke-dashoffset="0"/>' +
+    '<text class="hp-gauge-number" x="80" y="74" text-anchor="middle" font-size="26" font-weight="bold" ' +
     'fill="#fff" style="text-shadow:0 0 3px #000">0</text>' +
     '</svg>'
   root.appendChild(hpGaugeWrap)
-  const hpNeedle = hpGaugeWrap.querySelector('.hp-gauge-needle')
+  const hpFill = hpGaugeWrap.querySelector('.hp-gauge-fill')
   const hpNumber = hpGaugeWrap.querySelector('.hp-gauge-number')
 
   // Gold — a placeholder economy for a later shop, see
@@ -261,10 +261,10 @@ export function createHud(container) {
     keyLabel: '2',
   })
 
-  // Level/XP — a small badge stacked above the HP gauge, in the same
-  // bottom-right "player's own stats" corner.
+  // Level/XP — a small badge just above the fire/rocket buttons in the
+  // bottom-right corner (the HP gauge moved to the bottom-left).
   const levelWrap = document.createElement('div')
-  levelWrap.style.cssText = 'position:absolute;right:10px;bottom:200px;width:160px;text-align:right'
+  levelWrap.style.cssText = 'position:absolute;right:10px;bottom:100px;width:160px;text-align:right'
   const levelLabel = document.createElement('div')
   levelLabel.style.cssText = 'font-size:13px;font-weight:bold;color:#fff;text-shadow:0 0 3px #000'
   levelLabel.textContent = 'Lv 1'
@@ -476,7 +476,7 @@ export function createHud(container) {
     restartButton: restartBtn,
     setWandoHp(hp, maxHp) {
       const frac = Math.max(0, Math.min(1, hp / maxHp))
-      hpNeedle.style.transform = `rotate(${frac * 180}deg)`
+      hpFill.setAttribute('stroke-dashoffset', String(100 - frac * 100))
       hpNumber.textContent = String(Math.max(0, Math.round(hp)))
     },
     setAllyBaseHp(frac) {
