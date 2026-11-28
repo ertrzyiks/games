@@ -28,6 +28,50 @@ function freshId() {
   return `n${nextId++}`
 }
 
+// --- Custom tooltip (native `title` has a ~1s+ browser delay; this one
+// shows almost immediately) ---------------------------------------------
+
+const tooltip = document.createElement('div')
+tooltip.style.cssText =
+  'position:fixed;z-index:1000;max-width:260px;background:#0a0f17;border:1px solid #3a4356;' +
+  'border-radius:6px;padding:8px 10px;font-size:12px;line-height:1.4;color:#e8ecf1;' +
+  'pointer-events:none;opacity:0;transition:opacity 100ms;box-shadow:0 4px 12px rgba(0,0,0,0.4)'
+document.body.appendChild(tooltip)
+
+let tooltipTimer = null
+
+function positionTooltip(e) {
+  const pad = 14
+  const w = 260
+  const h = tooltip.offsetHeight || 60
+  let x = e.clientX + pad
+  let y = e.clientY + pad
+  if (x + w > window.innerWidth) x = e.clientX - w - pad
+  if (y + h > window.innerHeight) y = e.clientY - h - pad
+  tooltip.style.left = `${Math.max(4, x)}px`
+  tooltip.style.top = `${Math.max(4, y)}px`
+}
+
+// Attaches a fast custom tooltip to `el` showing `text`, instead of the
+// native `title` attribute's slow browser-default delay.
+function attachTooltip(el, text) {
+  el.addEventListener('mouseenter', (e) => {
+    clearTimeout(tooltipTimer)
+    tooltipTimer = setTimeout(() => {
+      tooltip.textContent = text
+      tooltip.style.opacity = '1'
+      positionTooltip(e)
+    }, 120)
+  })
+  el.addEventListener('mousemove', (e) => {
+    if (tooltip.style.opacity === '1') positionTooltip(e)
+  })
+  el.addEventListener('mouseleave', () => {
+    clearTimeout(tooltipTimer)
+    tooltip.style.opacity = '0'
+  })
+}
+
 // --- Palette -----------------------------------------------------------
 
 function buildPalette() {
@@ -37,6 +81,14 @@ function buildPalette() {
       const btn = document.createElement('button')
       btn.className = 'palette-block'
       btn.textContent = block.label
+      if (block.description) {
+        const info = document.createElement('span')
+        info.className = 'info-icon'
+        info.textContent = 'ⓘ' // ⓘ
+        attachTooltip(info, block.description)
+        info.addEventListener('click', (e) => e.stopPropagation())
+        btn.appendChild(info)
+      }
       btn.addEventListener('click', () => addNode(block.id, 60 + Math.random() * 40, 60 + Math.random() * 300))
       container.appendChild(btn)
     }
@@ -154,6 +206,13 @@ function renderNode(node) {
   const label = document.createElement('div')
   label.className = 'label'
   label.textContent = (node.id === rootId ? '★ ' : '') + (def ? def.label : node.type)
+  if (def?.description) {
+    const info = document.createElement('span')
+    info.className = 'info-icon'
+    info.textContent = 'ⓘ' // ⓘ
+    attachTooltip(info, def.description)
+    label.appendChild(info)
+  }
   el.appendChild(label)
 
   for (const paramDef of def?.params || []) {
@@ -238,7 +297,14 @@ function deleteSubtree(id) {
 let dragState = null
 
 function startNodeDrag(e, id) {
-  if (e.target.closest('.port') || e.target.closest('button') || e.target.closest('input') || e.target.closest('select')) return
+  if (
+    e.target.closest('.port') ||
+    e.target.closest('button') ||
+    e.target.closest('input') ||
+    e.target.closest('select') ||
+    e.target.closest('.info-icon')
+  )
+    return
   const node = nodes.get(id)
   dragState = { mode: 'move', id, startX: e.clientX, startY: e.clientY, origX: node.x, origY: node.y }
   e.target.closest('.node').style.cursor = 'grabbing'

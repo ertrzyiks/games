@@ -2,7 +2,7 @@
 // bottom-corner pattern as the shooter's Gogu button), and the match-over
 // overlay. See .scratch/wando-gogu-arts/issues/04-towers-base.md and
 // 06-controls-camera.md.
-import { MODULE_CATALOG } from './config.js'
+import { MODULE_CATALOG, TEAM } from './config.js'
 
 const SLOT_LABEL = { cannon: 'Cannon', armor: 'Armor', engine: 'Engine', utility: 'Utility' }
 
@@ -136,6 +136,22 @@ export function createHud(container) {
   const goldPopupLayer = document.createElement('div')
   goldPopupLayer.style.cssText = 'position:absolute;top:32px;right:10px'
   root.appendChild(goldPopupLayer)
+
+  // Dev-only link to the AI decision-tree editor (editor.html) — see
+  // .scratch/wando-gogu-arts/issues/09-ai-decision-trees.md. Vite replaces
+  // import.meta.env.DEV with a literal `false` in the production build, so
+  // this branch is dead code there and the link never ships to players.
+  if (import.meta.env.DEV) {
+    const editorLink = document.createElement('a')
+    editorLink.textContent = '✎ AI Editor'
+    editorLink.href = './editor.html'
+    editorLink.target = '_blank'
+    editorLink.rel = 'noopener'
+    editorLink.style.cssText =
+      'position:absolute;top:52px;right:10px;font-size:11px;color:#9b6bff;' +
+      'text-shadow:0 0 3px #000;pointer-events:auto;text-decoration:underline'
+    root.appendChild(editorLink)
+  }
 
   // Respawn countdown — shown only while Wando's crash sequence is grounded.
   const countdown = document.createElement('div')
@@ -357,6 +373,22 @@ export function createHud(container) {
   root.appendChild(hitMarker)
   let hitMarkerTimer = null
 
+  // Damage direction indicator — a red chevron centered on screen, rotated
+  // to point toward whoever just hit Wando (relative to her current
+  // heading: 0deg points straight up the screen = dead ahead). Positioned
+  // with an outward offset (not literally on a single center pixel) since a
+  // direction needs some length to actually read as pointing somewhere.
+  const damageIndicator = document.createElement('div')
+  damageIndicator.style.cssText =
+    'position:absolute;left:50%;top:50%;width:0;height:0;opacity:0;pointer-events:none;' +
+    'transition:opacity 500ms ease-out,transform 500ms ease-out'
+  damageIndicator.innerHTML =
+    '<div style="position:absolute;left:-14px;top:-74px;width:0;height:0;' +
+    'border-left:14px solid transparent;border-right:14px solid transparent;' +
+    'border-bottom:22px solid #ff3030;filter:drop-shadow(0 0 4px #000)"></div>'
+  root.appendChild(damageIndicator)
+  let damageIndicatorTimer = null
+
   // Gyroscope instrument — a cockpit artificial-horizon ball (pitch, as a
   // vertical sky/ground split) plus a rotating heading marker (yaw). Added
   // 2026-11-25 since pitch no longer auto-levels, so the player needs a way
@@ -390,11 +422,21 @@ export function createHud(container) {
     'transform:translate(-50%,-50%);box-shadow:0 0 2px #000'
   gyroWrap.appendChild(nose)
 
-  // Event log — "X destroyed Y" lines fed by World.js's eventLog, appended
-  // one at a time (main.js diffs against the array's length each frame
-  // rather than rebuilding this every frame). Sits below the gyro, in the
-  // same top-left corner.
+  // Event log — "X destroyed Y" lines fed by World.js's eventLog. main.js
+  // calls syncLog only when the log's version changes; lines are keyed by
+  // entry id so a counter bump just rewrites that one line's counter. Sits
+  // below the gyro, in the same top-left corner.
   const MAX_LOG_LINES = 6
+  const logLines = new Map() // entry id -> div
+  // Friendly = blue, enemy = red — lighter tints of the HUD's team colors
+  // (#3a7bd5 / #d5473a), which are too dark to read as small text here.
+  const LOG_TEAM_COLOR = { [TEAM.ALLY]: '#6fb1ff', [TEAM.ENEMY]: '#ff6b5e' }
+  const logSubjectSpan = ({ label, team }) => {
+    const span = document.createElement('span')
+    span.textContent = label
+    span.style.cssText = `color:${LOG_TEAM_COLOR[team] ?? '#fff'};font-weight:bold`
+    return span
+  }
   const logWrap = document.createElement('div')
   logWrap.style.cssText =
     `position:absolute;left:16px;top:${16 + GYRO_SIZE + 8}px;width:210px;` +
@@ -471,15 +513,37 @@ export function createHud(container) {
       if (shopButton.style.display === 'none') return
       shopPanel.style.display = shopPanel.style.display === 'flex' ? 'none' : 'flex'
     },
-    addLogEntry(text) {
-      const line = document.createElement('div')
-      line.textContent = text
-      line.style.cssText =
-        'color:#fff;text-shadow:0 0 3px #000;background:rgba(0,0,0,0.4);border-radius:4px;' +
-        'padding:2px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis'
-      logWrap.appendChild(line)
-      while (logWrap.children.length > MAX_LOG_LINES) {
-        logWrap.removeChild(logWrap.firstChild)
+    syncLog(entries) {
+      const visible = entries.slice(-MAX_LOG_LINES)
+      const keep = new Set(visible.map((e) => e.id))
+      for (const [id, line] of logLines) {
+        if (!keep.has(id)) {
+          line.remove()
+          logLines.delete(id)
+        }
+      }
+      for (const entry of visible) {
+        let line = logLines.get(entry.id)
+        if (!line) {
+          line = document.createElement('div')
+          line.style.cssText =
+            'color:#fff;text-shadow:0 0 3px #000;background:rgba(0,0,0,0.4);border-radius:4px;' +
+            'padding:2px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis'
+          logLines.set(entry.id, line)
+          logWrap.appendChild(line) // ids only grow, so appending keeps order
+        }
+        if (!line.firstChild) {
+          // Built once per entry; only the counter text changes afterwards.
+          line.append(
+            logSubjectSpan(entry.subject),
+            ` ${entry.verb} `,
+            logSubjectSpan(entry.object),
+            document.createElement('span'),
+          )
+        }
+        const counter = line.lastChild
+        const countText = entry.count > 1 ? ` (x${entry.count})` : ''
+        if (counter.textContent !== countText) counter.textContent = countText
       }
     },
     moduleBuyButtons: Object.fromEntries(Object.entries(moduleRows).map(([id, r]) => [id, r.buyBtn])),
@@ -553,6 +617,22 @@ export function createHud(container) {
           hitMarker.style.transform = 'translate(-50%,-50%) scale(0.85)'
           hitMarker.style.opacity = '0'
         }, 400)
+      })
+    },
+    // angleDeg: 0 = attacker dead ahead, 90 = to the right, 180 = behind,
+    // -90/270 = to the left — relative to Wando's current heading.
+    setDamageDirection(angleDeg) {
+      clearTimeout(damageIndicatorTimer)
+      damageIndicator.style.transition = 'none'
+      damageIndicator.style.transform = `translate(-50%,-50%) rotate(${angleDeg}deg) scale(0.6)`
+      damageIndicator.style.opacity = '0'
+      requestAnimationFrame(() => {
+        damageIndicator.style.transition = 'opacity 500ms ease-out,transform 500ms ease-out'
+        damageIndicator.style.transform = `translate(-50%,-50%) rotate(${angleDeg}deg) scale(1)`
+        damageIndicator.style.opacity = '1'
+        damageIndicatorTimer = setTimeout(() => {
+          damageIndicator.style.opacity = '0'
+        }, 180)
       })
     },
     spawnGoldGain(amount) {

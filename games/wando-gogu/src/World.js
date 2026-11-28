@@ -50,8 +50,14 @@ export class World {
     // Event log — "X destroyed Y" for every kill except mob-vs-mob (too
     // frequent/low-value to be worth reading) — see _logKill. Capped so a
     // long match doesn't grow this unboundedly; the HUD only ever shows the
-    // last few anyway.
+    // last few anyway. Entries are { id, key, subject, verb, object, count }
+    // (subject/object = { label, team }): a kill identical to
+    // the latest entry bumps its count ("Player destroyed Mob (x3)") instead
+    // of adding a new line. eventLogVersion increments on every change (new
+    // entry or bump) so the HUD knows when to re-sync.
     this.eventLog = []
+    this.eventLogVersion = 0
+    this._nextLogId = 1
     // Decision trees for creep/tower/ace behavior — see aiTrees/registry.js.
     // Looked up once (not per-tick): editor.html edits the committed JSON
     // files directly, so picking up a change means reloading the page,
@@ -86,6 +92,12 @@ export class World {
     this.awardGold(tower, GOLD_FOR_TOWER_KILL)
     this.awardXp(tower, XP_FOR_TOWER_KILL)
     this.effects.cancelAimLine(tower) // in case it died mid-telegraph
+    // A dead tower's tree never runs again (runTree skips !alive units), so
+    // without this aimTarget would stay frozen on whoever it last targeted
+    // forever — main.js's "under fire" warning checks aimTarget === wando
+    // with no alive check of its own, so a tower that died mid-telegraph
+    // left the red vignette stuck on permanently.
+    tower.aimTarget = null
     tower.mesh.visible = false // also hides its health-bar child
     const rubble = createRubbleMesh()
     // Only x/z, not y: tower.mesh.position.y is lifted to sit the cylinder's
@@ -154,7 +166,7 @@ export class World {
     return !!base && hero.distanceTo(base) <= SHOP_RADIUS
   }
 
-  // "X destroyed Y" for every kill except mob-vs-mob — those happen
+  // "X destroyed Y" for every kill except mob-vs-mob and tower-vs-mob — those happen
   // constantly as opposing creep waves clash and would drown out
   // everything else worth reading. `victim.lastDamagedBy` (set on every hit
   // — see Unit.takeDamage) is whoever landed the killing blow, regardless
@@ -163,9 +175,28 @@ export class World {
   _logKill(victim) {
     const killer = victim.lastDamagedBy
     if (!killer) return
-    if (killer.kind === 'creep' && victim.kind === 'creep') return
-    this.eventLog.push(`${this._unitLabel(killer)} destroyed ${this._unitLabel(victim)}`)
-    if (this.eventLog.length > MAX_LOG_ENTRIES) this.eventLog.shift()
+    // Towers mowing down mobs is equally routine background noise.
+    if (victim.kind === 'creep' && (killer.kind === 'creep' || killer.kind === 'tower')) return
+    this._pushLog(this._logSubject(killer), 'destroyed', this._logSubject(victim))
+  }
+
+  // { label, team } — the HUD colors each subject by its team.
+  _logSubject(unit) {
+    return { label: this._unitLabel(unit), team: unit.team }
+  }
+
+  // Consecutive identical events squash into one entry with a counter. The
+  // key includes teams, since e.g. "Mob" alone doesn't say whose mob it was.
+  _pushLog(subject, verb, object) {
+    const key = `${subject.team}:${subject.label}|${verb}|${object.team}:${object.label}`
+    const last = this.eventLog[this.eventLog.length - 1]
+    if (last && last.key === key) {
+      last.count++
+    } else {
+      this.eventLog.push({ id: this._nextLogId++, key, subject, verb, object, count: 1 })
+      if (this.eventLog.length > MAX_LOG_ENTRIES) this.eventLog.shift()
+    }
+    this.eventLogVersion++
   }
 
   _unitLabel(unit) {

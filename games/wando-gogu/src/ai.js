@@ -11,6 +11,8 @@ import {
   TURBO_COOLDOWN_MS,
   WANDO_STREAM_OFFSET,
   WANDO_COLLISION_RADIUS,
+  COLLISION_BOUNCE_KNOCKBACK,
+  COLLISION_ATTACK_LOCKOUT_MS,
   otherTeam,
 } from './config.js'
 
@@ -26,12 +28,9 @@ export function aiStep(unit, world, now, dt) {
   if (!unit.alive) return
 
   if (unit.kind === 'hero' && unit.isPlayer) {
-    // A real collision destroys the ship outright, not just the normal
-    // attack-range damage trade every other unit resolves at range — see
-    // .scratch/wando-gogu-arts/issues/06-controls-camera.md.
     const collided = world.nearestEnemyInRadius(unit, WANDO_COLLISION_RADIUS)
     if (collided) {
-      unit.takeDamage(unit.hp, collided)
+      bounceOffCollision(unit, collided, now)
       return
     }
     unit.flyForward(dt, now)
@@ -186,6 +185,31 @@ export function activateTurbo(unit, now, cooldownMs = TURBO_COOLDOWN_MS) {
 // the ace-default.json tree, respectively. fireRocket/activateTurbo below
 // are still used directly by both the player (main.js) and the ace's tree
 // (blockLibrary.js).
+
+// Deflects the player away from whatever she just flew into instead of
+// destroying the ship: turns her to face away from the obstacle (so the
+// very next flyForward call carries her clear of it, left/right/behind
+// depending on her approach angle, not just reversing in place), nudges her
+// position by a small knockback so she isn't still overlapping it next
+// frame (otherwise she'd immediately re-collide and never actually clear
+// it), and briefly locks out her gun/rocket (main.js checks
+// actionLockedUntil before firing either).
+function bounceOffCollision(unit, obstacle, now) {
+  const away = new THREE.Vector3(
+    unit.position.x - obstacle.position.x,
+    0,
+    unit.position.z - obstacle.position.z
+  )
+  if (away.lengthSq() < 1e-6) {
+    // Exact overlap (rare): pick an arbitrary clear direction rather than
+    // leaving her pointed nowhere.
+    away.set(Math.random() - 0.5, 0, Math.random() - 0.5)
+  }
+  away.normalize()
+  unit.yaw = Math.atan2(away.x, -away.z)
+  unit.mesh.position.addScaledVector(away, COLLISION_BOUNCE_KNOCKBACK)
+  unit.actionLockedUntil = now + COLLISION_ATTACK_LOCKOUT_MS
+}
 
 function moveToward(unit, dest, dt) {
   const dx = dest.x - unit.mesh.position.x
