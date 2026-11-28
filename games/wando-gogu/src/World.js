@@ -159,7 +159,7 @@ export class World {
     return !!base && hero.distanceTo(base) <= SHOP_RADIUS
   }
 
-  // "X destroyed Y" for every kill except mob-vs-mob — those happen
+  // "X destroyed Y" for every kill except mob-vs-mob and tower-vs-mob — those happen
   // constantly as opposing creep waves clash and would drown out
   // everything else worth reading. `victim.lastDamagedBy` (set on every hit
   // — see Unit.takeDamage) is whoever landed the killing blow, regardless
@@ -168,7 +168,8 @@ export class World {
   _logKill(victim) {
     const killer = victim.lastDamagedBy
     if (!killer) return
-    if (killer.kind === 'creep' && victim.kind === 'creep') return
+    // Towers mowing down mobs is equally routine background noise.
+    if (victim.kind === 'creep' && (killer.kind === 'creep' || killer.kind === 'tower')) return
     this._pushLog(`${this._unitLabel(killer)} destroyed ${this._unitLabel(victim)}`)
   }
 
