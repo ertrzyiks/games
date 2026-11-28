@@ -105,3 +105,8 @@ The added description text never reaches the production game bundle: nothing in 
 runtime imports `BLOCK_CATALOG` (only `editorMain.js` does), so Rollup's tree-shaking drops the
 whole array from the build — confirmed by the build output staying byte-for-byte identical in size
 before and after adding the descriptions.
+
+The icon first used the native `title` attribute, but the browser's default hover delay (1s+) was
+too slow — replaced with a small custom tooltip (`attachTooltip` in `editorMain.js`): one shared
+tooltip element reused for every icon, shown ~120ms after hover starts (clamped to stay on-screen),
+hidden immediately on mouseleave.
