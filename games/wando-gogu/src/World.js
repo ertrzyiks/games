@@ -50,8 +50,13 @@ export class World {
     // Event log — "X destroyed Y" for every kill except mob-vs-mob (too
     // frequent/low-value to be worth reading) — see _logKill. Capped so a
     // long match doesn't grow this unboundedly; the HUD only ever shows the
-    // last few anyway.
+    // last few anyway. Entries are { id, text, count }: a kill identical to
+    // the latest entry bumps its count ("Player destroyed Mob (x3)") instead
+    // of adding a new line. eventLogVersion increments on every change (new
+    // entry or bump) so the HUD knows when to re-sync.
     this.eventLog = []
+    this.eventLogVersion = 0
+    this._nextLogId = 1
     // Decision trees for creep/tower/ace behavior — see aiTrees/registry.js.
     // Looked up once (not per-tick): editor.html edits the committed JSON
     // files directly, so picking up a change means reloading the page,
@@ -164,8 +169,19 @@ export class World {
     const killer = victim.lastDamagedBy
     if (!killer) return
     if (killer.kind === 'creep' && victim.kind === 'creep') return
-    this.eventLog.push(`${this._unitLabel(killer)} destroyed ${this._unitLabel(victim)}`)
-    if (this.eventLog.length > MAX_LOG_ENTRIES) this.eventLog.shift()
+    this._pushLog(`${this._unitLabel(killer)} destroyed ${this._unitLabel(victim)}`)
+  }
+
+  // Consecutive identical events squash into one entry with a counter.
+  _pushLog(text) {
+    const last = this.eventLog[this.eventLog.length - 1]
+    if (last && last.text === text) {
+      last.count++
+    } else {
+      this.eventLog.push({ id: this._nextLogId++, text, count: 1 })
+      if (this.eventLog.length > MAX_LOG_ENTRIES) this.eventLog.shift()
+    }
+    this.eventLogVersion++
   }
 
   _unitLabel(unit) {

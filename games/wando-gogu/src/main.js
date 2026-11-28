@@ -183,7 +183,7 @@ for (const mod of MODULE_CATALOG) {
 const clock = new THREE.Clock()
 let matchOverShown = false
 let lastGold = 0
-let loggedEventCount = 0
+let loggedEventVersion = 0
 
 // Third-person chase camera offsets (2026-11-25 — see
 // .scratch/wando-gogu-arts/issues/06-controls-camera.md): behind and above
@@ -298,10 +298,12 @@ function animate() {
   const nearBase = world.isNearAllyBase(wando)
   hud.setShopAvailable(nearBase)
   if (nearBase) hud.updateShop(world.gold, world.equippedModules)
-  // Append only the new entries since last frame (possibly more than one,
-  // if several kills landed the same frame), not a full rebuild.
-  for (let i = loggedEventCount; i < world.eventLog.length; i++) hud.addLogEntry(world.eventLog[i])
-  loggedEventCount = world.eventLog.length
+  // Only touch the log DOM when something changed (a new entry or a
+  // counter bump on the latest one) — see World.js's _pushLog.
+  if (world.eventLogVersion !== loggedEventVersion) {
+    hud.syncLog(world.eventLog)
+    loggedEventVersion = world.eventLogVersion
+  }
   // TOWER_Z lists each side [nearBase, nearMid], and towers are created in
   // that same order, so the filtered arrays already come out [nearBase,
   // nearMid] for ally. Enemy is displayed mid-first (mirroring ally outward
