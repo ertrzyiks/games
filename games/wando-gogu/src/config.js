@@ -168,6 +168,61 @@ export const TURBO_DURATION_MS = 3000
 export const TURBO_SPEED_MULTIPLIER = 1.8
 export const TURBO_COOLDOWN_MS = 10000
 
+// Player progression — XP, levels, stat growth, and modules. Only Wando
+// ever levels up or equips modules; bot heroes/the ace are untouched.
+// XP awarded on the same last-hit-by-the-player rule as gold (World.js's
+// awardXp, called alongside awardGold at every kill site).
+export const XP_FOR_CREEP_KILL = 15
+export const XP_FOR_TOWER_KILL = 120
+export const XP_FOR_ACE_KILL = 250
+export const MAX_LEVEL = 15
+// Cumulative XP needed to go from `level` to `level + 1`.
+export function xpForLevel(level) {
+  return level * 100
+}
+
+// Special attacks aren't available from the start — each unlocks at a
+// level, reinforcing that leveling up matters immediately.
+export const ROCKET_UNLOCK_LEVEL = 3
+export const TURBO_UNLOCK_LEVEL = 6
+
+// Small stat growth per level, independent of modules — attack adds flat
+// damage, defense is a flat damage-reduction fraction (see Unit.takeDamage),
+// speed adds flat units/sec.
+export const LEVEL_UP_ATTACK_PER_LEVEL = 1.5
+export const LEVEL_UP_DEFENSE_PER_LEVEL = 0.01
+export const LEVEL_UP_SPEED_PER_LEVEL = 0.15
+
+// 6 module slots: 3 specialized (exactly one cannon/armor/engine at a time)
+// plus 3 generic utility slots. A module occupies exactly one slot of its
+// own type; buying a new one of the same type replaces whatever was there.
+export const MODULE_SLOT = {
+  CANNON: 'cannon',
+  ARMOR: 'armor',
+  ENGINE: 'engine',
+  UTILITY: 'utility',
+}
+export const UTILITY_SLOT_COUNT = 3
+
+// Cannon/armor/engine modules feed directly into the same attack/defense/
+// speed stats level-ups do. Utility modules are distinct perks instead of
+// more of the same three stats: faster rocket/turbo cooldowns, more max HP,
+// or bonus gold from kills.
+export const MODULE_CATALOG = [
+  { id: 'cannon_mk1', name: 'Mk1 Cannon', slot: MODULE_SLOT.CANNON, cost: 150, attack: 8 },
+  { id: 'cannon_mk2', name: 'Mk2 Cannon', slot: MODULE_SLOT.CANNON, cost: 350, attack: 18 },
+  { id: 'armor_mk1', name: 'Plated Hull', slot: MODULE_SLOT.ARMOR, cost: 150, defense: 0.08 },
+  { id: 'armor_mk2', name: 'Reinforced Hull', slot: MODULE_SLOT.ARMOR, cost: 350, defense: 0.16 },
+  { id: 'engine_mk1', name: 'Tuned Thrusters', slot: MODULE_SLOT.ENGINE, cost: 150, speed: 1.5 },
+  { id: 'engine_mk2', name: 'Overdrive Engine', slot: MODULE_SLOT.ENGINE, cost: 350, speed: 3 },
+  { id: 'utility_cooldown', name: 'Cooldown Coil', slot: MODULE_SLOT.UTILITY, cost: 200, cooldownReduction: 0.2 },
+  { id: 'utility_hullpatch', name: 'Hull Patch Kit', slot: MODULE_SLOT.UTILITY, cost: 200, bonusMaxHp: 40 },
+  { id: 'utility_scanner', name: 'Salvage Scanner', slot: MODULE_SLOT.UTILITY, cost: 200, goldGainBonus: 0.25 },
+]
+
+// How close to her own base the player needs to be for the shop to open.
+export const SHOP_RADIUS = 22
+
 // The single enemy hero (an aggressive "ace") — distinct from the 5 ally
 // hero roles and from the generic creep/bot-hero chase loop entirely:
 // stronger stats, flies like a plane (ai.js's aceStep steers it the same

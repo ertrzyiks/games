@@ -10,6 +10,14 @@ import {
   CREEP_SPAWN_STAGGER_MS,
   GOLD_FOR_CREEP_KILL,
   GOLD_FOR_TOWER_KILL,
+  XP_FOR_CREEP_KILL,
+  XP_FOR_TOWER_KILL,
+  XP_FOR_ACE_KILL,
+  MAX_LEVEL,
+  xpForLevel,
+  MODULE_CATALOG,
+  MODULE_SLOT,
+  SHOP_RADIUS,
   otherTeam,
 } from './config.js'
 
@@ -30,12 +38,20 @@ export class World {
     }
     this._pendingSpawns = []
     this.effects = createEffectsSystem(scene)
-    this.gold = 0 // see GOLD_FOR_*; a later effort spends this in a shop
+    this.gold = 0 // see GOLD_FOR_*; spent in the shop (see buyModule)
+    this.xp = 0
+    this.level = 1
+    // 3 specialized slots (exactly one cannon/armor/engine at a time) + 3
+    // generic utility slots — see config.js's MODULE_CATALOG/MODULE_SLOT.
+    this.equippedModules = { cannon: null, armor: null, engine: null, utility: [null, null, null] }
   }
 
   addHero(hero) {
     this.heroes.push(hero)
     this.scene.add(hero.mesh)
+    if (hero.isAce) {
+      hero.onDeath = () => this.awardXp(hero, XP_FOR_ACE_KILL)
+    }
   }
 
   addTower(tower) {
@@ -49,6 +65,7 @@ export class World {
   // instead of leaving a dead-but-still-standing tower, plus gold.
   _onTowerDestroyed(tower) {
     this.awardGold(tower, GOLD_FOR_TOWER_KILL)
+    this.awardXp(tower, XP_FOR_TOWER_KILL)
     this.effects.cancelAimLine(tower) // in case it died mid-telegraph
     tower.mesh.visible = false // also hides its health-bar child
     const rubble = createRubbleMesh()
@@ -62,11 +79,60 @@ export class World {
 
   // Gold only counts if the player's own hero landed the killing blow — not
   // kills by bot allies or towers — per
-  // .scratch/wando-gogu-arts/issues/04-towers-base.md.
+  // .scratch/wando-gogu-arts/issues/04-towers-base.md. A Salvage Scanner
+  // utility module boosts the amount (goldGainBonus).
   awardGold(unit, amount) {
-    if (unit.team === TEAM.ENEMY && unit.lastDamagedBy?.isPlayer) {
-      this.gold += amount
+    const killer = unit.lastDamagedBy
+    if (unit.team === TEAM.ENEMY && killer?.isPlayer) {
+      this.gold += Math.round(amount * (1 + (killer.goldGainBonus || 0)))
     }
+  }
+
+  // Same last-hit-by-the-player rule as gold. See config.js's XP_FOR_*.
+  awardXp(unit, amount) {
+    if (unit.team === TEAM.ENEMY && unit.lastDamagedBy?.isPlayer) {
+      this.addXp(amount)
+    }
+  }
+
+  addXp(amount) {
+    this.xp += amount
+    while (this.level < MAX_LEVEL && this.xp >= xpForLevel(this.level)) {
+      this.xp -= xpForLevel(this.level)
+      this.level += 1
+    }
+    this._recomputePlayerStats()
+  }
+
+  _recomputePlayerStats() {
+    this.heroes.find((h) => h.isPlayer)?.recomputeStats(this.level, this.equippedModules)
+  }
+
+  // Buys and immediately equips a module (replacing whatever already
+  // occupied that slot — no sell-back/refund, matching this game's existing
+  // no-inventory-depth stance). Returns { ok, reason } so the shop UI can
+  // show why a purchase was refused.
+  buyModule(moduleId) {
+    const def = MODULE_CATALOG.find((m) => m.id === moduleId)
+    if (!def) return { ok: false, reason: 'unknown module' }
+    if (this.gold < def.cost) return { ok: false, reason: 'not enough gold' }
+
+    if (def.slot === MODULE_SLOT.UTILITY) {
+      const utility = this.equippedModules.utility
+      const emptyIndex = utility.findIndex((m) => !m)
+      utility[emptyIndex === -1 ? 0 : emptyIndex] = def
+    } else {
+      this.equippedModules[def.slot] = def
+    }
+    this.gold -= def.cost
+    this._recomputePlayerStats()
+    return { ok: true }
+  }
+
+  // The shop only opens near the player's own base — see main.js.
+  isNearAllyBase(hero) {
+    const base = this.strongholds[TEAM.ALLY]
+    return !!base && hero.distanceTo(base) <= SHOP_RADIUS
   }
 
   addStronghold(team, stronghold) {
@@ -165,7 +231,10 @@ export class World {
     const laneX = randomLaneX()
     const spawnZ = this._randomCreepSpawnZ(team)
     const creep = new Creep(team, laneX, spawnZ)
-    creep.onDeath = () => this.awardGold(creep, GOLD_FOR_CREEP_KILL)
+    creep.onDeath = () => {
+      this.awardGold(creep, GOLD_FOR_CREEP_KILL)
+      this.awardXp(creep, XP_FOR_CREEP_KILL)
+    }
     this.creeps.push(creep)
     this.scene.add(creep.mesh)
   }

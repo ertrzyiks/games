@@ -20,6 +20,9 @@ import {
   LANE_WIDTH,
   TURBO_SPEED_MULTIPLIER,
   ENEMY_ACE_STATS,
+  LEVEL_UP_ATTACK_PER_LEVEL,
+  LEVEL_UP_DEFENSE_PER_LEVEL,
+  LEVEL_UP_SPEED_PER_LEVEL,
 } from '../config.js'
 import { createHeroMesh, createPlayerShipMesh } from '../visuals.js'
 import { attachHealthBar } from '../healthbar.js'
@@ -63,6 +66,12 @@ export class Hero extends Unit {
       this.attackIntervalMs = WANDO_ATTACK_INTERVAL_MS
       this.damage = WANDO_DAMAGE
       this.speed = WANDO_SPEED
+      // Progression state — level/modules only ever apply to the player.
+      // baseMaxHp is the level-1/no-modules HP, recomputeStats adds bonus
+      // max HP from utility modules on top of it.
+      this.baseMaxHp = stats.hp
+      this.cooldownReduction = 0
+      this.goldGainBonus = 0
     } else {
       // Wando already has a dedicated HP bar in the HUD.
       attachHealthBar(this, 1.6)
@@ -110,6 +119,47 @@ export class Hero extends Unit {
     this.mesh.position.x = clamp(this.mesh.position.x, -clampX, clampX)
     this.mesh.position.y = clamp(this.mesh.position.y, ALTITUDE_MIN, ALTITUDE_MAX)
     this.mesh.position.z = clamp(this.mesh.position.z, -clampZ, clampZ)
+  }
+
+  // Player only. Recomputed from scratch (not incrementally adjusted) every
+  // time level or equipped modules change, so stacking never compounds
+  // oddly — level/module bonuses always add onto the same fixed base
+  // values, never onto whatever the previous recompute left behind.
+  // `equippedModules` is World's { cannon, armor, engine, utility: [...] }.
+  recomputeStats(level, equippedModules) {
+    const levelsGained = level - 1
+    let attack = WANDO_DAMAGE + levelsGained * LEVEL_UP_ATTACK_PER_LEVEL
+    let defense = levelsGained * LEVEL_UP_DEFENSE_PER_LEVEL
+    let speed = WANDO_SPEED + levelsGained * LEVEL_UP_SPEED_PER_LEVEL
+    let bonusMaxHp = 0
+    let cooldownReduction = 0
+    let goldGainBonus = 0
+
+    const modules = [
+      equippedModules.cannon,
+      equippedModules.armor,
+      equippedModules.engine,
+      ...equippedModules.utility,
+    ]
+    for (const mod of modules) {
+      if (!mod) continue
+      attack += mod.attack || 0
+      defense += mod.defense || 0
+      speed += mod.speed || 0
+      bonusMaxHp += mod.bonusMaxHp || 0
+      cooldownReduction += mod.cooldownReduction || 0
+      goldGainBonus += mod.goldGainBonus || 0
+    }
+
+    this.damage = attack
+    this.defense = Math.min(0.75, defense) // cap so damage can never hit ~0
+    this.speed = speed
+    this.cooldownReduction = Math.min(0.75, cooldownReduction)
+    this.goldGainBonus = goldGainBonus
+
+    const newMaxHp = this.baseMaxHp + bonusMaxHp
+    this.hp += newMaxHp - this.maxHp // grow/shrink current HP by the same delta
+    this.maxHp = newMaxHp
   }
 
   canUseAbility(now) {

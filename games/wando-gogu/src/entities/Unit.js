@@ -8,6 +8,10 @@ export class Unit {
     this.maxHp = hp
     this.hp = hp
     this.shield = 0
+    // Flat damage-reduction fraction (0..~0.6) — only the player ever has a
+    // nonzero value, from her defense stat (level growth + armor modules).
+    // See Hero.recomputeStats.
+    this.defense = 0
     this.damage = damage
     this.attackRange = attackRange
     this.attackIntervalMs = attackIntervalMs
@@ -43,6 +47,7 @@ export class Unit {
   takeDamage(amount, attacker) {
     if (!this.alive) return
     this.lastDamagedBy = attacker
+    if (this.defense > 0) amount *= 1 - this.defense
     if (this.shield > 0) {
       const absorbed = Math.min(this.shield, amount)
       this.shield -= absorbed

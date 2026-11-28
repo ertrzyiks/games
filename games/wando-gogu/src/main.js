@@ -20,6 +20,11 @@ import {
   RESPAWN_MS,
   ROCKET_COOLDOWN_MS,
   TURBO_COOLDOWN_MS,
+  ROCKET_UNLOCK_LEVEL,
+  TURBO_UNLOCK_LEVEL,
+  MAX_LEVEL,
+  xpForLevel,
+  MODULE_CATALOG,
 } from './config.js'
 
 const container = document.getElementById('game-container')
@@ -133,13 +138,30 @@ function getAimRay() {
   return { origin: camera.position.clone(), direction }
 }
 
+// Effective cooldowns factor in the player's cooldownReduction stat (see
+// Hero.recomputeStats, fed by level growth and the Cooldown Coil utility
+// module) — both the gating check and the HUD's clock-wipe need to agree
+// on the same reduced value, not the raw constant.
+function effectiveRocketCooldown() {
+  return ROCKET_COOLDOWN_MS * (1 - wando.cooldownReduction)
+}
+function effectiveTurboCooldown() {
+  return TURBO_COOLDOWN_MS * (1 - wando.cooldownReduction)
+}
+
+// Special attacks unlock with level (see config.js's ROCKET_UNLOCK_LEVEL/
+// TURBO_UNLOCK_LEVEL) rather than being available from the start.
 function tryFireRocket() {
-  if (wando.alive) fireRocket(wando, world, performance.now(), getAimRay())
+  if (wando.alive && world.level >= ROCKET_UNLOCK_LEVEL) {
+    fireRocket(wando, world, performance.now(), getAimRay(), effectiveRocketCooldown())
+  }
 }
 hud.rocketButton.addEventListener('pointerdown', tryFireRocket)
 
 function tryActivateTurbo() {
-  if (wando.alive) activateTurbo(wando, performance.now())
+  if (wando.alive && world.level >= TURBO_UNLOCK_LEVEL) {
+    activateTurbo(wando, performance.now(), effectiveTurboCooldown())
+  }
 }
 hud.turboButton.addEventListener('pointerdown', tryActivateTurbo)
 
@@ -147,6 +169,15 @@ window.addEventListener('keydown', (e) => {
   if (e.key === '1' || e.key.toLowerCase() === 'b') tryFireRocket()
   if (e.key === '2' || e.key.toLowerCase() === 't') tryActivateTurbo()
 })
+
+// Shop — buying a module equips it immediately (World.buyModule handles
+// the gold check and slot assignment); the HUD only opens near the ally
+// base (main.js's per-frame setShopAvailable call below).
+for (const mod of MODULE_CATALOG) {
+  hud.moduleBuyButtons[mod.id].addEventListener('pointerdown', () => {
+    world.buyModule(mod.id)
+  })
+}
 
 const clock = new THREE.Clock()
 let matchOverShown = false
@@ -251,14 +282,20 @@ function animate() {
   hud.setAbilityCooldown(Math.max(0, 1 - abilityElapsed / wando.ability.cooldownMs))
   const fireElapsed = now - wando.lastAttackAt
   hud.setFireCooldown(Math.max(0, 1 - fireElapsed / wando.attackIntervalMs))
+  hud.setRocketLocked(world.level < ROCKET_UNLOCK_LEVEL, ROCKET_UNLOCK_LEVEL)
+  hud.setTurboLocked(world.level < TURBO_UNLOCK_LEVEL, TURBO_UNLOCK_LEVEL)
   const rocketElapsed = now - wando.lastRocketAt
-  hud.setRocketCooldown(Math.max(0, 1 - rocketElapsed / ROCKET_COOLDOWN_MS))
+  hud.setRocketCooldown(Math.max(0, 1 - rocketElapsed / effectiveRocketCooldown()))
   const turboElapsed = now - wando.lastTurboAt
-  hud.setTurboCooldown(Math.max(0, 1 - turboElapsed / TURBO_COOLDOWN_MS))
+  hud.setTurboCooldown(Math.max(0, 1 - turboElapsed / effectiveTurboCooldown()))
   hud.setGyro(wando.yaw, wando.pitch / PITCH_LIMIT)
   hud.setGold(world.gold)
   if (world.gold > lastGold) hud.spawnGoldGain(world.gold - lastGold)
   lastGold = world.gold
+  hud.setLevel(world.level, world.level >= MAX_LEVEL ? 1 : world.xp / xpForLevel(world.level))
+  const nearBase = world.isNearAllyBase(wando)
+  hud.setShopAvailable(nearBase)
+  if (nearBase) hud.updateShop(world.gold, world.equippedModules)
   // TOWER_Z lists each side [nearBase, nearMid], and towers are created in
   // that same order, so the filtered arrays already come out [nearBase,
   // nearMid] for ally. Enemy is displayed mid-first (mirroring ally outward

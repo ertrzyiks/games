@@ -2,6 +2,10 @@
 // bottom-corner pattern as the shooter's Gogu button), and the match-over
 // overlay. See .scratch/wando-gogu-arts/issues/04-towers-base.md and
 // 06-controls-camera.md.
+import { MODULE_CATALOG } from './config.js'
+
+const SLOT_LABEL = { cannon: 'Cannon', armor: 'Armor', engine: 'Engine', utility: 'Utility' }
+
 export function createHud(container) {
   const root = document.createElement('div')
   root.style.cssText =
@@ -209,6 +213,19 @@ export function createHud(container) {
         iconEl.style.filter = frac > 0 ? 'grayscale(1) brightness(0.65)' : 'none'
         iconEl.style.opacity = frac > 0 ? '0.6' : '1'
       },
+      // A special attack not yet unlocked (see config.js's ROCKET_UNLOCK_LEVEL/
+      // TURBO_UNLOCK_LEVEL) reads as permanently "on cooldown" (dimmed), with
+      // the key badge replaced by the level it unlocks at.
+      setLocked(locked, unlockLevel) {
+        if (locked) {
+          mask.style.background = 'rgba(0,0,0,0.78)'
+          iconEl.style.filter = 'grayscale(1) brightness(0.5)'
+          iconEl.style.opacity = '0.5'
+          label.textContent = `Lv${unlockLevel}`
+        } else {
+          label.textContent = keyLabel
+        }
+      },
     }
   }
 
@@ -226,6 +243,95 @@ export function createHud(container) {
     icon: '⚡',
     borderColor: '#7cffb2',
     keyLabel: '2',
+  })
+
+  // Level/XP — a small badge stacked above the HP gauge, in the same
+  // bottom-right "player's own stats" corner.
+  const levelWrap = document.createElement('div')
+  levelWrap.style.cssText = 'position:absolute;right:10px;bottom:200px;width:160px;text-align:right'
+  const levelLabel = document.createElement('div')
+  levelLabel.style.cssText = 'font-size:13px;font-weight:bold;color:#fff;text-shadow:0 0 3px #000'
+  levelLabel.textContent = 'Lv 1'
+  const xpTrack = document.createElement('div')
+  xpTrack.style.cssText = 'height:5px;background:rgba(0,0,0,0.4);border-radius:3px;overflow:hidden;margin-top:2px'
+  const xpFill = document.createElement('div')
+  xpFill.style.cssText = 'height:100%;background:#9b6bff;width:0%'
+  xpTrack.appendChild(xpFill)
+  levelWrap.appendChild(levelLabel)
+  levelWrap.appendChild(xpTrack)
+  root.appendChild(levelWrap)
+
+  // Shop — only shown when near the player's own base (see main.js's
+  // world.isNearAllyBase), sitting just above the special-action row.
+  const shopButton = document.createElement('button')
+  shopButton.textContent = '\u{1F6D2} Shop'
+  shopButton.style.cssText =
+    'position:absolute;left:50%;bottom:98px;transform:translateX(-50%);display:none;' +
+    'padding:8px 18px;border-radius:20px;background:#ffcc33;border:none;color:#1a2230;' +
+    'font-size:14px;font-weight:bold;pointer-events:auto;cursor:pointer;box-shadow:0 0 6px #000'
+  root.appendChild(shopButton)
+
+  const shopPanel = document.createElement('div')
+  shopPanel.style.cssText =
+    'position:absolute;inset:0;display:none;align-items:center;justify-content:center;' +
+    'background:rgba(0,0,0,0.75);pointer-events:auto;padding:16px'
+  root.appendChild(shopPanel)
+
+  const shopCard = document.createElement('div')
+  shopCard.style.cssText =
+    'background:#1a2230;border:2px solid #cfd8e3;border-radius:12px;padding:16px;' +
+    'max-width:380px;width:100%;max-height:85vh;overflow-y:auto'
+  shopPanel.appendChild(shopCard)
+
+  const shopHeader = document.createElement('div')
+  shopHeader.style.cssText =
+    'display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-size:18px'
+  const shopTitle = document.createElement('span')
+  shopTitle.textContent = 'Shop'
+  shopTitle.style.fontWeight = 'bold'
+  const shopGoldText = document.createElement('span')
+  shopGoldText.style.cssText = 'color:#ffcc33;font-weight:bold;font-size:15px'
+  shopHeader.appendChild(shopTitle)
+  shopHeader.appendChild(shopGoldText)
+  shopCard.appendChild(shopHeader)
+
+  const shopList = document.createElement('div')
+  shopList.style.cssText = 'display:flex;flex-direction:column;gap:8px'
+  shopCard.appendChild(shopList)
+
+  const moduleRows = {}
+  for (const mod of MODULE_CATALOG) {
+    const row = document.createElement('div')
+    row.style.cssText =
+      'display:flex;justify-content:space-between;align-items:center;gap:10px;' +
+      'background:rgba(255,255,255,0.06);border-radius:8px;padding:8px 10px'
+    const info = document.createElement('div')
+    info.innerHTML =
+      `<div style="font-weight:bold;font-size:13px">${mod.name}</div>` +
+      `<div style="font-size:11px;color:#9aa4b2">${SLOT_LABEL[mod.slot]} · ${mod.cost}g</div>`
+    const buyBtn = document.createElement('button')
+    buyBtn.textContent = 'Buy'
+    buyBtn.style.cssText =
+      'padding:7px 16px;border-radius:16px;border:none;background:#5ad1ff;color:#0a1622;' +
+      'font-weight:bold;pointer-events:auto;cursor:pointer;flex:none;font-size:13px'
+    row.appendChild(info)
+    row.appendChild(buyBtn)
+    shopList.appendChild(row)
+    moduleRows[mod.id] = { buyBtn }
+  }
+
+  const closeShopBtn = document.createElement('button')
+  closeShopBtn.textContent = 'Close'
+  closeShopBtn.style.cssText =
+    'margin-top:12px;width:100%;padding:10px;border-radius:8px;border:none;' +
+    'background:#3a4356;color:#fff;font-weight:bold;pointer-events:auto;cursor:pointer;font-size:14px'
+  shopCard.appendChild(closeShopBtn)
+
+  shopButton.addEventListener('pointerdown', () => {
+    shopPanel.style.display = 'flex'
+  })
+  closeShopBtn.addEventListener('pointerdown', () => {
+    shopPanel.style.display = 'none'
   })
 
   // Hit marker — a brief flash next to the crosshair confirming a shot
@@ -322,6 +428,44 @@ export function createHud(container) {
     },
     setTurboCooldown(frac) {
       turbo.setCooldown(frac)
+    },
+    setRocketLocked(locked, unlockLevel) {
+      rocket.setLocked(locked, unlockLevel)
+    },
+    setTurboLocked(locked, unlockLevel) {
+      turbo.setLocked(locked, unlockLevel)
+    },
+    // xpFrac: 0..1 progress toward the next level (callers pass 1 at the
+    // level cap, where there's no "next" to show progress toward).
+    setLevel(level, xpFrac) {
+      levelLabel.textContent = `Lv ${level}`
+      xpFill.style.width = `${Math.max(0, Math.min(1, xpFrac)) * 100}%`
+    },
+    setShopAvailable(available) {
+      shopButton.style.display = available ? 'block' : 'none'
+      if (!available) shopPanel.style.display = 'none' // auto-close if you fly off
+    },
+    moduleBuyButtons: Object.fromEntries(Object.entries(moduleRows).map(([id, r]) => [id, r.buyBtn])),
+    // Called every frame; cheap (a dozen small DOM writes) and the panel is
+    // hidden most of the time anyway.
+    updateShop(gold, equippedModules) {
+      shopGoldText.textContent = `\u{1F4B0} ${gold}`
+      const equippedIds = new Set(
+        [
+          equippedModules.cannon?.id,
+          equippedModules.armor?.id,
+          equippedModules.engine?.id,
+          ...equippedModules.utility.map((m) => m?.id),
+        ].filter(Boolean)
+      )
+      for (const mod of MODULE_CATALOG) {
+        const { buyBtn } = moduleRows[mod.id]
+        const equipped = equippedIds.has(mod.id)
+        const affordable = gold >= mod.cost
+        buyBtn.disabled = !affordable
+        buyBtn.style.opacity = affordable ? '1' : '0.4'
+        buyBtn.textContent = equipped ? 'Equipped' : 'Buy'
+      }
     },
     // allyFracs: [nearBaseFrac, nearMidFrac]. enemyFracsMidFirst:
     // [nearMidFrac, nearBaseFrac] — already in the left-to-right display
