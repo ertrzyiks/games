@@ -37,3 +37,12 @@ fly/land toggle — keeps v1 simple.
 **Player's hero:** Wando (Vanguard). The other 4 ally heroes (Mystic/Gogu, Marksman, Skirmisher,
 Sentinel) are AI-controlled, as are all 5 enemy heroes — see
 [05-ai-behavior.md](05-ai-behavior.md).
+
+## 2026-11-28 — just Wando and the enemy ace for now
+
+The 4 ally bot heroes were removed — explicit instruction to keep it to just the player and the
+single enemy hero for now, mirroring the enemy side already being reduced to one hero (the ace,
+see [05-ai-behavior.md](05-ai-behavior.md)). `main.js` no longer loops over `ROLE_ORDER` for the
+ally team; it just creates Wando directly. `HERO_ROLES`/`HERO_STATS`/`HERO_ABILITY` for the other 4
+roles are untouched in config.js — unused for now, not deleted, in case ally bots return later.
+Creeps are unaffected and still fight alongside her.
