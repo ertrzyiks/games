@@ -84,6 +84,10 @@ export class Hero extends Unit {
     this.lastTurboAt = -Infinity
     this.turboUntil = 0
     this.deadUntil = 0
+    // Set by ai.js's bounceOffCollision when she rams something — briefly
+    // locks out the gun/rocket (not turbo, not the role ability) until this
+    // timestamp. See config.js's COLLISION_ATTACK_LOCKOUT_MS.
+    this.actionLockedUntil = 0
 
     // Piloting state — only meaningful for the player's hero (Wando), but
     // harmless to carry on every hero. yaw=0 faces -Z (an ally's "forward");
@@ -216,6 +220,7 @@ export class Hero extends Unit {
     this.yaw = this.team === TEAM.ALLY ? 0 : Math.PI
     this.pitch = 0
     this.turboUntil = 0
+    this.actionLockedUntil = 0
     this.lastAttackAt = now
     this.lastAbilityAt = now
   }

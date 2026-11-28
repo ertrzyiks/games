@@ -92,6 +92,12 @@ export class World {
     this.awardGold(tower, GOLD_FOR_TOWER_KILL)
     this.awardXp(tower, XP_FOR_TOWER_KILL)
     this.effects.cancelAimLine(tower) // in case it died mid-telegraph
+    // A dead tower's tree never runs again (runTree skips !alive units), so
+    // without this aimTarget would stay frozen on whoever it last targeted
+    // forever — main.js's "under fire" warning checks aimTarget === wando
+    // with no alive check of its own, so a tower that died mid-telegraph
+    // left the red vignette stuck on permanently.
+    tower.aimTarget = null
     tower.mesh.visible = false // also hides its health-bar child
     const rubble = createRubbleMesh()
     // Only x/z, not y: tower.mesh.position.y is lifted to sit the cylinder's

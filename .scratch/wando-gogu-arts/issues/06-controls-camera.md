@@ -193,3 +193,29 @@ down. Ally units never trigger this — only enemies.
   Visually this reads much more like a cockpit instrument, matching the gyro it now sits near.
   Moved to the bottom-right corner, stacked just above the existing ability/fire buttons (which
   already occupy the very bottom-right corner) rather than overlapping them.
+
+## 2026-11-28 — collision bounces instead of destroying the ship, damage direction, lower damage
+
+- **Colliding no longer destroys the ship.** Ramming an enemy unit, tower, or base now bounces her
+  instead: `ai.js`'s new `bounceOffCollision` turns her to face away from whatever she hit (so the
+  next `flyForward` carries her clear of it, left/right/behind depending on her approach angle, not
+  a straight reversal), nudges her position by `COLLISION_BOUNCE_KNOCKBACK` (4 units) so she isn't
+  still overlapping it next frame, and briefly locks out her gun/rocket for
+  `COLLISION_ATTACK_LOCKOUT_MS` (1s) via a new `actionLockedUntil` field on Hero (turbo and the
+  role ability are unaffected — only the two offensive actions). The lockout also reads as "fully
+  on cooldown" on the fire/rocket buttons, folded into their existing cooldown-wipe visual rather
+  than adding a new one. The ace's own collision rule is unchanged — still an instant kill — this
+  only changed the player's response to colliding.
+- **A damage direction indicator**: a red chevron at screen center, rotated to point toward
+  whoever most recently hit her (`Unit.takeDamage`'s existing `lastDamagedBy`, which is set by
+  every hit regardless of source), relative to her current heading — 0° is dead ahead, so it stays
+  correct no matter which way she's facing. Triggers on any real HP loss (`main.js` compares her hp
+  frame-to-frame), not on a fully shield-absorbed hit.
+- **Player gun damage reduced** (`WANDO_DAMAGE`, 24 → 16) — a direct twin-stream hit at the 150ms
+  fire rate was dealing 48 damage per trigger pull, strong enough to make most fights too
+  one-sided.
+- **Fixed a real bug**: the "under fire" red-edge warning stayed on screen permanently if the
+  targeting tower was destroyed mid-telegraph. A dead unit's tree never runs again, so
+  `tower.aimTarget` stayed frozen on whoever it last targeted forever once the tower died —
+  `World.js`'s `_onTowerDestroyed` now clears it explicitly, and `main.js`'s check also added a
+  defensive `t.alive` filter.

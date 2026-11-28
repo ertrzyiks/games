@@ -365,6 +365,22 @@ export function createHud(container) {
   root.appendChild(hitMarker)
   let hitMarkerTimer = null
 
+  // Damage direction indicator — a red chevron centered on screen, rotated
+  // to point toward whoever just hit Wando (relative to her current
+  // heading: 0deg points straight up the screen = dead ahead). Positioned
+  // with an outward offset (not literally on a single center pixel) since a
+  // direction needs some length to actually read as pointing somewhere.
+  const damageIndicator = document.createElement('div')
+  damageIndicator.style.cssText =
+    'position:absolute;left:50%;top:50%;width:0;height:0;opacity:0;pointer-events:none;' +
+    'transition:opacity 500ms ease-out,transform 500ms ease-out'
+  damageIndicator.innerHTML =
+    '<div style="position:absolute;left:-14px;top:-74px;width:0;height:0;' +
+    'border-left:14px solid transparent;border-right:14px solid transparent;' +
+    'border-bottom:22px solid #ff3030;filter:drop-shadow(0 0 4px #000)"></div>'
+  root.appendChild(damageIndicator)
+  let damageIndicatorTimer = null
+
   // Gyroscope instrument — a cockpit artificial-horizon ball (pitch, as a
   // vertical sky/ground split) plus a rotating heading marker (yaw). Added
   // 2026-11-25 since pitch no longer auto-levels, so the player needs a way
@@ -591,6 +607,22 @@ export function createHud(container) {
         hitMarkerTimer = setTimeout(() => {
           hitMarker.style.opacity = '0'
         }, 160)
+      })
+    },
+    // angleDeg: 0 = attacker dead ahead, 90 = to the right, 180 = behind,
+    // -90/270 = to the left — relative to Wando's current heading.
+    setDamageDirection(angleDeg) {
+      clearTimeout(damageIndicatorTimer)
+      damageIndicator.style.transition = 'none'
+      damageIndicator.style.transform = `translate(-50%,-50%) rotate(${angleDeg}deg) scale(0.6)`
+      damageIndicator.style.opacity = '0'
+      requestAnimationFrame(() => {
+        damageIndicator.style.transition = 'opacity 500ms ease-out,transform 500ms ease-out'
+        damageIndicator.style.transform = `translate(-50%,-50%) rotate(${angleDeg}deg) scale(1)`
+        damageIndicator.style.opacity = '1'
+        damageIndicatorTimer = setTimeout(() => {
+          damageIndicator.style.opacity = '0'
+        }, 180)
       })
     },
     spawnGoldGain(amount) {

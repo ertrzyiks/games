@@ -95,9 +95,12 @@ export const FIRE_RAY_SPREAD = 0.12
 export const WANDO_ATTACK_RANGE = 36
 // Machine-gun fire rate — overrides the Vanguard role's slow melee cadence.
 export const WANDO_ATTACK_INTERVAL_MS = 150
-// More per-shot damage than the generic Vanguard stat, and a dedicated twin
-// parallel stream instead of a single shot — see ai.js's manualAttack.
-export const WANDO_DAMAGE = 24
+// A dedicated twin parallel stream instead of a single shot — see ai.js's
+// manualAttack. Per-shot damage was raised to 24 on 2026-11-25 ("faster/
+// harder-hitting Wando"); reduced back down since a direct twin-stream hit
+// (both streams landing) at a 150ms fire rate was dealing 48 damage per
+// trigger pull, strong enough to make most fights too one-sided.
+export const WANDO_DAMAGE = 16
 // Wide enough to clearly read as left/right wingtip cannons (an X-wing
 // silhouette), not just barely-split center fire — Wando's own hull is
 // ~1.4 units wide, so this noticeably clears it on each side.
@@ -105,10 +108,19 @@ export const WANDO_STREAM_OFFSET = 1.1
 // Faster than the generic Vanguard bot speed — she's the player's ship, not
 // a ground-based mirror-match hero.
 export const WANDO_SPEED = 10
-// Flying into any enemy unit, creep, tower, or base destroys the ship
-// outright — a real collision, not just the normal attack-range damage
-// trade every other unit resolves at range. See ai.js's aiStep.
+// Flying into any enemy unit, creep, tower, or base is a real collision,
+// not just the normal attack-range damage trade every other unit resolves
+// at range — see ai.js's aiStep. Bounces her off (deflects her heading
+// away from the obstacle, with a small knockback so she isn't still
+// overlapping it next frame) and briefly locks out her gun/rocket, rather
+// than destroying the ship outright (the 2026-11-28 behavior, reverted —
+// see .scratch/wando-gogu-arts/issues/06-controls-camera.md). The ace's own
+// collision rule is separate (blockLibrary.js's collision-death block) and
+// still an instant kill — only the player's own collision response
+// changed.
 export const WANDO_COLLISION_RADIUS = 2.2
+export const COLLISION_BOUNCE_KNOCKBACK = 4
+export const COLLISION_ATTACK_LOCKOUT_MS = 1000
 export const ALTITUDE_MIN = 1
 export const ALTITUDE_MAX = 28
 

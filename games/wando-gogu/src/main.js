@@ -152,8 +152,9 @@ function effectiveTurboCooldown() {
 // Special attacks unlock with level (see config.js's ROCKET_UNLOCK_LEVEL/
 // TURBO_UNLOCK_LEVEL) rather than being available from the start.
 function tryFireRocket() {
-  if (wando.alive && world.level >= ROCKET_UNLOCK_LEVEL) {
-    fireRocket(wando, world, performance.now(), getAimRay(), effectiveRocketCooldown())
+  const now = performance.now()
+  if (wando.alive && world.level >= ROCKET_UNLOCK_LEVEL && now >= wando.actionLockedUntil) {
+    fireRocket(wando, world, now, getAimRay(), effectiveRocketCooldown())
   }
 }
 hud.rocketButton.addEventListener('pointerdown', tryFireRocket)
@@ -184,6 +185,7 @@ const clock = new THREE.Clock()
 let matchOverShown = false
 let lastGold = 0
 let loggedEventVersion = 0
+let lastWandoHp = wando.hp
 
 // Third-person chase camera offsets (2026-11-25 — see
 // .scratch/wando-gogu-arts/issues/06-controls-camera.md): behind and above
@@ -234,7 +236,7 @@ function animate() {
   const now = performance.now()
 
   wando.steer = steering.getSteer()
-  if (firing && wando.alive) {
+  if (firing && wando.alive && now >= wando.actionLockedUntil) {
     const hit = manualAttack(wando, world, now, getAimRay())
     if (hit) hud.showHitMarker()
   }
@@ -277,17 +279,37 @@ function animate() {
     camera.lookAt(crash.crashPoint)
   }
 
+  // Damage direction indicator: whoever most recently hit her (set on every
+  // takeDamage call, regardless of source) gives the attacker to point
+  // toward — relative to her current heading, not world space, so it reads
+  // correctly from the chase camera no matter which way she's facing. A
+  // fully shield-absorbed hit doesn't change hp, so it doesn't trigger this
+  // — "taking damage" here means actually losing HP.
+  if (wando.hp < lastWandoHp && wando.lastDamagedBy) {
+    const attacker = wando.lastDamagedBy
+    const dx = attacker.position.x - wando.position.x
+    const dz = attacker.position.z - wando.position.z
+    const bearing = Math.atan2(dx, -dz)
+    const relative = Math.atan2(Math.sin(bearing - wando.yaw), Math.cos(bearing - wando.yaw))
+    hud.setDamageDirection((relative * 180) / Math.PI)
+  }
+  lastWandoHp = wando.hp
+
   hud.setWandoHp(wando.hp, wando.maxHp)
   hud.setAllyBaseHp(world.strongholds[TEAM.ALLY].hp / world.strongholds[TEAM.ALLY].maxHp)
   hud.setEnemyBaseHp(world.strongholds[TEAM.ENEMY].hp / world.strongholds[TEAM.ENEMY].maxHp)
   const abilityElapsed = now - wando.lastAbilityAt
   hud.setAbilityCooldown(Math.max(0, 1 - abilityElapsed / wando.ability.cooldownMs))
+  // A collision bounce also reads as "fully on cooldown" on the gun/rocket
+  // buttons (not a new visual state — just folded into the existing
+  // cooldown-wipe fraction) for the duration of the attack lockout.
+  const collisionLockFrac = now < wando.actionLockedUntil ? 1 : 0
   const fireElapsed = now - wando.lastAttackAt
-  hud.setFireCooldown(Math.max(0, 1 - fireElapsed / wando.attackIntervalMs))
+  hud.setFireCooldown(Math.max(collisionLockFrac, 1 - fireElapsed / wando.attackIntervalMs))
   hud.setRocketLocked(world.level < ROCKET_UNLOCK_LEVEL, ROCKET_UNLOCK_LEVEL)
   hud.setTurboLocked(world.level < TURBO_UNLOCK_LEVEL, TURBO_UNLOCK_LEVEL)
   const rocketElapsed = now - wando.lastRocketAt
-  hud.setRocketCooldown(Math.max(0, 1 - rocketElapsed / effectiveRocketCooldown()))
+  hud.setRocketCooldown(Math.max(collisionLockFrac, 1 - rocketElapsed / effectiveRocketCooldown()))
   const turboElapsed = now - wando.lastTurboAt
   hud.setTurboCooldown(Math.max(0, 1 - turboElapsed / effectiveTurboCooldown()))
   hud.setGyro(wando.yaw, wando.pitch / PITCH_LIMIT)
@@ -315,7 +337,7 @@ function animate() {
     [...enemyTowers].reverse().map((t) => (t.alive ? t.hp / t.maxHp : 0))
   )
   hud.setCrosshairVisible(!crash)
-  hud.setTargetedWarning(world.towers.some((t) => t.aimTarget === wando))
+  hud.setTargetedWarning(world.towers.some((t) => t.alive && t.aimTarget === wando))
   hud.setRespawnCountdown(
     crash?.phase === 'grounded' ? Math.ceil((RESPAWN_MS - (now - crash.countdownStart)) / 1000) : null
   )
