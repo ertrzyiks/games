@@ -30,7 +30,9 @@ import {
 const container = document.getElementById('game-container')
 
 const scene = new THREE.Scene()
-scene.background = new THREE.Color(0x87ceeb)
+// Deep twilight navy — much darker than the old daytime sky-blue (0x87ceeb)
+// so ships, shots and the HUD pop against it.
+scene.background = new THREE.Color(0x141d33)
 
 const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 500)
 

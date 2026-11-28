@@ -336,16 +336,24 @@ export function createHud(container) {
 
   // Hit marker — a brief flash next to the crosshair confirming a shot
   // actually landed, since the crosshair alone gives no feedback on a hit.
+  // Big and high-contrast on purpose: four thick diagonal ticks around the
+  // crosshair, each with a black outline + glow so it reads against bright
+  // sky, dark space and explosions alike. Pops in oversized, settles to 1x.
+  const HIT_MARKER_SIZE = 84
   const hitMarker = document.createElement('div')
   hitMarker.style.cssText =
-    'position:absolute;left:50%;top:50%;width:30px;height:30px;' +
-    'transform:translate(-50%,-50%) scale(0.5);opacity:0;pointer-events:none;' +
+    `position:absolute;left:50%;top:50%;width:${HIT_MARKER_SIZE}px;height:${HIT_MARKER_SIZE}px;` +
+    'transform:translate(-50%,-50%) scale(1.6);opacity:0;pointer-events:none;' +
     'transition:transform 180ms ease-out,opacity 220ms ease-out'
-  hitMarker.innerHTML =
-    '<div style="position:absolute;left:4px;top:4px;width:9px;height:2px;background:#ffcc33;transform:rotate(45deg)"></div>' +
-    '<div style="position:absolute;right:4px;top:4px;width:9px;height:2px;background:#ffcc33;transform:rotate(-45deg)"></div>' +
-    '<div style="position:absolute;left:4px;bottom:4px;width:9px;height:2px;background:#ffcc33;transform:rotate(-45deg)"></div>' +
-    '<div style="position:absolute;right:4px;bottom:4px;width:9px;height:2px;background:#ffcc33;transform:rotate(45deg)"></div>'
+  hitMarker.innerHTML = [45, 135, 225, 315]
+    .map(
+      (deg) =>
+        '<div style="position:absolute;left:50%;top:50%;width:26px;height:5px;margin:-2.5px 0 0 -13px;' +
+        'background:#ffd23f;border-radius:2px;' +
+        'box-shadow:0 0 0 1.5px #000,0 0 10px 2px rgba(255,170,40,0.9);' +
+        `transform:rotate(${deg}deg) translateX(24px)"></div>`,
+    )
+    .join('')
   root.appendChild(hitMarker)
   let hitMarkerTimer = null
 
@@ -534,15 +542,17 @@ export function createHud(container) {
       // apply the transition target — otherwise the browser coalesces the
       // "already there" state and skips the transition on repeat hits.
       hitMarker.style.transition = 'none'
-      hitMarker.style.transform = 'translate(-50%,-50%) scale(0.5)'
+      hitMarker.style.transform = 'translate(-50%,-50%) scale(1.6)'
       hitMarker.style.opacity = '0'
       requestAnimationFrame(() => {
-        hitMarker.style.transition = 'transform 180ms ease-out,opacity 220ms ease-out'
+        hitMarker.style.transition = 'transform 120ms ease-out,opacity 80ms ease-out'
         hitMarker.style.transform = 'translate(-50%,-50%) scale(1)'
         hitMarker.style.opacity = '1'
         hitMarkerTimer = setTimeout(() => {
+          hitMarker.style.transition = 'transform 260ms ease-in,opacity 260ms ease-in'
+          hitMarker.style.transform = 'translate(-50%,-50%) scale(0.85)'
           hitMarker.style.opacity = '0'
-        }, 160)
+        }, 400)
       })
     },
     spawnGoldGain(amount) {
