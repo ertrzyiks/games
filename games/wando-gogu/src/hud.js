@@ -2,7 +2,7 @@
 // bottom-corner pattern as the shooter's Gogu button), and the match-over
 // overlay. See .scratch/wando-gogu-arts/issues/04-towers-base.md and
 // 06-controls-camera.md.
-import { MODULE_CATALOG } from './config.js'
+import { MODULE_CATALOG, TEAM } from './config.js'
 
 const SLOT_LABEL = { cannon: 'Cannon', armor: 'Armor', engine: 'Engine', utility: 'Utility' }
 
@@ -384,10 +384,19 @@ export function createHud(container) {
 
   // Event log — "X destroyed Y" lines fed by World.js's eventLog. main.js
   // calls syncLog only when the log's version changes; lines are keyed by
-  // entry id so a counter bump just rewrites that one line's text. Sits
+  // entry id so a counter bump just rewrites that one line's counter. Sits
   // below the gyro, in the same top-left corner.
   const MAX_LOG_LINES = 6
   const logLines = new Map() // entry id -> div
+  // Friendly = blue, enemy = red — lighter tints of the HUD's team colors
+  // (#3a7bd5 / #d5473a), which are too dark to read as small text here.
+  const LOG_TEAM_COLOR = { [TEAM.ALLY]: '#6fb1ff', [TEAM.ENEMY]: '#ff6b5e' }
+  const logSubjectSpan = ({ label, team }) => {
+    const span = document.createElement('span')
+    span.textContent = label
+    span.style.cssText = `color:${LOG_TEAM_COLOR[team] ?? '#fff'};font-weight:bold`
+    return span
+  }
   const logWrap = document.createElement('div')
   logWrap.style.cssText =
     `position:absolute;left:16px;top:${16 + GYRO_SIZE + 8}px;width:210px;` +
@@ -483,8 +492,18 @@ export function createHud(container) {
           logLines.set(entry.id, line)
           logWrap.appendChild(line) // ids only grow, so appending keeps order
         }
-        const text = entry.count > 1 ? `${entry.text} (x${entry.count})` : entry.text
-        if (line.textContent !== text) line.textContent = text
+        if (!line.firstChild) {
+          // Built once per entry; only the counter text changes afterwards.
+          line.append(
+            logSubjectSpan(entry.subject),
+            ` ${entry.verb} `,
+            logSubjectSpan(entry.object),
+            document.createElement('span'),
+          )
+        }
+        const counter = line.lastChild
+        const countText = entry.count > 1 ? ` (x${entry.count})` : ''
+        if (counter.textContent !== countText) counter.textContent = countText
       }
     },
     moduleBuyButtons: Object.fromEntries(Object.entries(moduleRows).map(([id, r]) => [id, r.buyBtn])),

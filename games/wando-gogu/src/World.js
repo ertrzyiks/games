@@ -50,7 +50,8 @@ export class World {
     // Event log — "X destroyed Y" for every kill except mob-vs-mob (too
     // frequent/low-value to be worth reading) — see _logKill. Capped so a
     // long match doesn't grow this unboundedly; the HUD only ever shows the
-    // last few anyway. Entries are { id, text, count }: a kill identical to
+    // last few anyway. Entries are { id, key, subject, verb, object, count }
+    // (subject/object = { label, team }): a kill identical to
     // the latest entry bumps its count ("Player destroyed Mob (x3)") instead
     // of adding a new line. eventLogVersion increments on every change (new
     // entry or bump) so the HUD knows when to re-sync.
@@ -170,16 +171,23 @@ export class World {
     if (!killer) return
     // Towers mowing down mobs is equally routine background noise.
     if (victim.kind === 'creep' && (killer.kind === 'creep' || killer.kind === 'tower')) return
-    this._pushLog(`${this._unitLabel(killer)} destroyed ${this._unitLabel(victim)}`)
+    this._pushLog(this._logSubject(killer), 'destroyed', this._logSubject(victim))
   }
 
-  // Consecutive identical events squash into one entry with a counter.
-  _pushLog(text) {
+  // { label, team } — the HUD colors each subject by its team.
+  _logSubject(unit) {
+    return { label: this._unitLabel(unit), team: unit.team }
+  }
+
+  // Consecutive identical events squash into one entry with a counter. The
+  // key includes teams, since e.g. "Mob" alone doesn't say whose mob it was.
+  _pushLog(subject, verb, object) {
+    const key = `${subject.team}:${subject.label}|${verb}|${object.team}:${object.label}`
     const last = this.eventLog[this.eventLog.length - 1]
-    if (last && last.text === text) {
+    if (last && last.key === key) {
       last.count++
     } else {
-      this.eventLog.push({ id: this._nextLogId++, text, count: 1 })
+      this.eventLog.push({ id: this._nextLogId++, key, subject, verb, object, count: 1 })
       if (this.eventLog.length > MAX_LOG_ENTRIES) this.eventLog.shift()
     }
     this.eventLogVersion++
