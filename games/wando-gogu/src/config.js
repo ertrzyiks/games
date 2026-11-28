@@ -236,6 +236,10 @@ export const MAX_LOG_ENTRIES = 50
 // of a role ability. See .scratch/wando-gogu-arts/issues/05-ai-behavior.md.
 export const ENEMY_ACE_STATS = { hp: 420, damage: 30, attackRange: 12, attackIntervalMs: 450, speed: 11 }
 export const ENEMY_ACE_HUNT_RADIUS = 90
+// Well outside WANDO_COLLISION_RADIUS — once this close it peels away
+// instead of continuing to close distance, so it reads as a fighter plane
+// making firing passes rather than beelining into a collision every time.
+export const ENEMY_ACE_BREAK_OFF_RADIUS = 6
 export const ENEMY_ACE_ROCKET_RANGE = 26
 export const ENEMY_ACE_ROCKET_COOLDOWN_MS = 6000
 export const ENEMY_ACE_TURBO_COOLDOWN_MS = 7000

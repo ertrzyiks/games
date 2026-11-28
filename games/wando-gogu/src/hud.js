@@ -264,7 +264,7 @@ export function createHud(container) {
   // Shop — only shown when near the player's own base (see main.js's
   // world.isNearAllyBase), sitting just above the special-action row.
   const shopButton = document.createElement('button')
-  shopButton.textContent = '\u{1F6D2} Shop'
+  shopButton.textContent = '\u{1F6D2} Shop (B)'
   shopButton.style.cssText =
     'position:absolute;left:50%;bottom:98px;transform:translateX(-50%);display:none;' +
     'padding:8px 18px;border-radius:20px;background:#ffcc33;border:none;color:#1a2230;' +
@@ -455,6 +455,13 @@ export function createHud(container) {
     setShopAvailable(available) {
       shopButton.style.display = available ? 'block' : 'none'
       if (!available) shopPanel.style.display = 'none' // auto-close if you fly off
+    },
+    // Mirrors tapping the shop button — the 'B' key shortcut (main.js). A
+    // no-op while the shop isn't actually available (shopButton hidden),
+    // consistent with the button itself only existing near the base.
+    toggleShop() {
+      if (shopButton.style.display === 'none') return
+      shopPanel.style.display = shopPanel.style.display === 'flex' ? 'none' : 'flex'
     },
     addLogEntry(text) {
       const line = document.createElement('div')

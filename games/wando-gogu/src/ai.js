@@ -14,6 +14,7 @@ import {
   WANDO_COLLISION_RADIUS,
   PITCH_LIMIT,
   ENEMY_ACE_HUNT_RADIUS,
+  ENEMY_ACE_BREAK_OFF_RADIUS,
   ENEMY_ACE_ROCKET_RANGE,
   ENEMY_ACE_ROCKET_COOLDOWN_MS,
   ENEMY_ACE_TURBO_COOLDOWN_MS,
@@ -245,11 +246,22 @@ export function aceStep(unit, world, now, dt) {
       ? player
       : world.nearestEnemyInRadius(unit, ENEMY_ACE_HUNT_RADIUS)
 
-  steerToward(unit, target ? target.position : unit.getAdvanceTarget())
+  // Objective-based, not a beeline into a collision: once within
+  // ENEMY_ACE_BREAK_OFF_RADIUS (well outside WANDO_COLLISION_RADIUS), steer
+  // AWAY from the target instead of toward it, peeling off for another pass
+  // like a real dogfighter rather than flying straight into her. It can
+  // still shoot while breaking off — the basic attack is a simple distance
+  // check, not a forward-cone one, same as every other unit's attack.
+  const dist = target ? unit.distanceTo(target) : Infinity
+  if (target && dist < ENEMY_ACE_BREAK_OFF_RADIUS) {
+    const away = new THREE.Vector3().subVectors(unit.position, target.position).normalize()
+    steerToward(unit, unit.position.clone().addScaledVector(away, 20))
+  } else {
+    steerToward(unit, target ? target.position : unit.getAdvanceTarget())
+  }
   unit.flyForward(dt, now)
 
   if (target) {
-    const dist = unit.distanceTo(target)
     if (dist <= unit.attackRange && unit.canAttack(now)) {
       unit.attack(target, now)
       world.effects.triggerAttackEffect(unit, target)

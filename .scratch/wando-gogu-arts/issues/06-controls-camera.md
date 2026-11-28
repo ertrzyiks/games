@@ -167,6 +167,22 @@ rule as any other damage — an active Guard Up/Fortify-style shield still mitig
 necessarily fully) and the normal death/crash sequence takes over from there, same as being shot
 down. Ally units never trigger this — only enemies.
 
+## 2026-11-28 — the ace breaks off instead of ramming constantly, shop shortcut
+
+- **The ace no longer beelines into a collision as its default approach.** Previously its steering
+  always pointed straight at its target regardless of distance, so once within
+  `WANDO_COLLISION_RADIUS` it would routinely trigger a mutual-destruction ram instead of actually
+  dogfighting. Now, inside `ENEMY_ACE_BREAK_OFF_RADIUS` (6, well outside the 2.2-unit collision
+  radius) it steers *away* from the target instead, peeling off for another pass like a real
+  fighter — it still fires during the break-off (the basic attack is a simple distance check, not
+  a forward-cone one). Verified directly: starting at distance 4 (inside the break-off radius), 40
+  simulated steps showed distance growing monotonically outward (4.3 → 17.3), never collapsing
+  toward 0.
+- **'B' now toggles the shop** (mirrors tapping the shop button), reassigned from its old role as
+  an alternate rocket-fire key (redundant with '1', which still fires the rocket) since the shop
+  needed its own dedicated shortcut. A no-op while the shop isn't actually available, same as the
+  button itself only existing near the base.
+
 ## 2026-11-28 — HUD instrument repositioning: gyro to top-left, HP as a dial
 
 - **Gyroscope** moved from bottom-left to top-left (`left:16px;top:16px`), freeing up the

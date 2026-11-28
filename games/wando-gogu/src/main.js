@@ -166,8 +166,9 @@ function tryActivateTurbo() {
 hud.turboButton.addEventListener('pointerdown', tryActivateTurbo)
 
 window.addEventListener('keydown', (e) => {
-  if (e.key === '1' || e.key.toLowerCase() === 'b') tryFireRocket()
+  if (e.key === '1') tryFireRocket()
   if (e.key === '2' || e.key.toLowerCase() === 't') tryActivateTurbo()
+  if (e.key.toLowerCase() === 'b') hud.toggleShop()
 })
 
 // Shop — buying a module equips it immediately (World.buyModule handles
