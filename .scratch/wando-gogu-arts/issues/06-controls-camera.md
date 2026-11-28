@@ -219,3 +219,41 @@ down. Ally units never trigger this — only enemies.
   `tower.aimTarget` stayed frozen on whoever it last targeted forever once the tower died —
   `World.js`'s `_onTowerDestroyed` now clears it explicitly, and `main.js`'s check also added a
   defensive `t.alive` filter.
+
+## 2026-11-28 — tighter hit tolerance (was effectively auto-aim), and a real delay before damage
+
+The user asked directly whether the gun still had auto-aim, since they kept killing enemies that
+weren't even on screen. Two separate real problems, found by actually computing the numbers
+against the camera's FOV instead of guessing:
+
+- **The forward-ray hit tolerance was wider than the visible frame itself at close range.** At 3
+  units out, the old tolerance (`FIRE_RAY_TOLERANCE` 1.8 flat + `FIRE_RAY_SPREAD` 0.12/unit = 2.16
+  units of lateral forgiveness) exceeded the camera's actual on-screen horizontal half-width at
+  that distance (~0.94 units, from its FOV and this portrait viewport's aspect ratio) — meaning a
+  shot could land on something more than twice as far to the side as the screen even extends,
+  reading exactly like auto-aim even though no target-seeking ever happens. Reduced to
+  `FIRE_RAY_TOLERANCE = 1.3`, `FIRE_RAY_SPREAD = 0.05`. The first cut tried was far more aggressive
+  (0.6/0.05) but caused a real regression, caught before shipping: `WANDO_STREAM_OFFSET` (1.1) is
+  each wingtip stream's own distance from the visual crosshair line, so a tolerance below that
+  meant even a perfectly dead-center target stopped being hit by *either* stream. 1.3 stays safely
+  above the stream offset (dead-center hits confirmed reliable at every range from 3 to
+  `WANDO_ATTACK_RANGE`) while cutting the old long-range/medium-range overshoot substantially. Very
+  close range (a few units out) still has some unavoidable slack from the wingtip offset itself —
+  the same reason real wing-mounted guns only truly converge at one reference range.
+- **Damage was a true hitscan — applied the instant the trigger was pulled**, while the visual
+  bolt took its usual ~120ms to travel to the target. Reworked to match the rocket's existing
+  pattern (`effects.js`'s `fireRocket` already deferred its AoE damage to an `onImpact` callback
+  fired once the projectile visually arrived): `triggerStraightShot`/`spawnProjectileTo` now take
+  an optional `onImpact`, called when the bolt's travel animation completes, and `manualAttack`
+  passes the eventual `takeDamage` call through it instead of calling it immediately. The
+  hit-marker UI feedback stays instant (confirms the shot was aimed correctly) even though the
+  damage itself now lands a beat later, matching the simulated travel time.
+
+Verified directly against the camera's own aim ray (not assumed screen-space positions, which
+caught a test-design mistake along the way — a target at Wando's own flight altitude isn't
+"dead-center" for a chase camera sitting higher and looking flat, a known limitation from the
+third-person camera switch): a target exactly on the ray was confirmed hit at every range from 3
+to 36 units; one placed at the ray but 3.2 units to the side (just past the computed visible half-
+width at that range) was confirmed missed before and after waiting; and a dead-center hit was
+confirmed to leave HP completely unchanged immediately after firing, only actually landing (32
+damage, a full twin-stream hit) after waiting past the bolt's travel time.

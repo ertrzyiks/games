@@ -84,8 +84,13 @@ export function attackOnlyStep(unit, world, now) {
 // Fires as a twin parallel stream (two independent hit-checks, offset left
 // and right of the aim ray by WANDO_STREAM_OFFSET), not a single shot — each
 // stream can land its own hit, so a target that's hit by both takes double
-// damage. Returns whichever target was hit (if any), or null on a total
-// miss/cooldown.
+// damage. Damage is deferred to the moment each bolt actually reaches its
+// endpoint (effects.js's onImpact, same pattern fireRocket already used) —
+// not applied instantly at the moment of firing, so a shot is simulated to
+// travel rather than being a true hitscan. Returns whichever target *will
+// be* hit (if any) for the caller's immediate hit-marker feedback, which
+// stays instant even though the damage itself lands a beat later — or null
+// on a total miss/cooldown.
 export function manualAttack(unit, world, now, aimRay) {
   if (!unit.alive || !unit.canAttack(now)) return null
   unit.lastAttackAt = now
@@ -93,6 +98,7 @@ export function manualAttack(unit, world, now, aimRay) {
   const baseOrigin = aimRay ? aimRay.origin : unit.position
   const forward = aimRay ? aimRay.direction : unit.getForwardVector()
   const right = new THREE.Vector3().crossVectors(forward, WORLD_UP).normalize()
+  const damage = unit.damage
 
   let hitTarget = null
   for (const side of [-1, 1]) {
@@ -105,11 +111,13 @@ export function manualAttack(unit, world, now, aimRay) {
     // just relative to her position instead of the camera's) so the twin
     // streams visibly come from her, not from the camera overhead.
     const visualOrigin = unit.position.clone().addScaledVector(right, side * WANDO_STREAM_OFFSET)
-    world.effects.triggerStraightShot(unit, endpoint, visualOrigin)
-    if (hit) {
-      hit.target.takeDamage(unit.damage, unit)
-      hitTarget = hit.target
-    }
+    world.effects.triggerStraightShot(
+      unit,
+      endpoint,
+      visualOrigin,
+      hit ? () => hit.target.takeDamage(damage, unit) : undefined
+    )
+    if (hit) hitTarget = hit.target
   }
   return hitTarget
 }

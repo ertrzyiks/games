@@ -54,12 +54,15 @@ export function createEffectsSystem(scene) {
   // along her exact forward line to the given endpoint — never bent toward
   // a target, so there's no auto-aim, matching a fixed forward-firing gun.
   // `fromOverride` lets the twin wingtip streams visually originate left/
-  // right of her center instead of dead-center.
-  function triggerStraightShot(attacker, endpoint, fromOverride) {
-    spawnProjectileTo(attacker, endpoint, fromOverride)
+  // right of her center instead of dead-center. `onImpact`, like the
+  // rocket's, is called once the bolt actually reaches its endpoint (not
+  // at the moment of firing) — damage is simulated to land when the
+  // projectile does, not instantly.
+  function triggerStraightShot(attacker, endpoint, fromOverride, onImpact) {
+    spawnProjectileTo(attacker, endpoint, fromOverride, onImpact)
   }
 
-  function spawnProjectileTo(attacker, targetPoint, fromOverride) {
+  function spawnProjectileTo(attacker, targetPoint, fromOverride, onImpact) {
     const mesh = new THREE.Mesh(PROJECTILE_GEOMETRY[attacker.team], PROJECTILE_MATERIAL[attacker.team])
     // Use each end's own height — forcing both ends flat (a leftover from
     // when every shot was ground-to-ground) is exactly what made Wando's
@@ -75,7 +78,7 @@ export function createEffectsSystem(scene) {
     }
     mesh.position.copy(from)
     scene.add(mesh)
-    projectiles.push({ mesh, from, to, start: performance.now(), duration: 120 })
+    projectiles.push({ mesh, from, to, start: performance.now(), duration: 120, onImpact })
   }
 
   function spawnFlash(target) {
@@ -142,6 +145,7 @@ export function createEffectsSystem(scene) {
         // Geometry/material are shared module-level singletons — never
         // dispose them here, only the per-shot mesh goes away.
         projectiles.splice(i, 1)
+        p.onImpact?.()
       }
     }
 

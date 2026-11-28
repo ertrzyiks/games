@@ -85,8 +85,23 @@ export const PITCH_LIMIT = 0.6 // radians, ~34 degrees either way
 // long range require near-pixel-perfect alignment, which read as "shots do
 // nothing far away" even though they were landing fine up close — see
 // .scratch/wando-gogu-arts/issues/06-controls-camera.md.
-export const FIRE_RAY_TOLERANCE = 1.8
-export const FIRE_RAY_SPREAD = 0.12
+// 2026-11-28: both reduced — at the camera's actual FOV and this portrait
+// viewport's narrow horizontal half-width, the old tolerance (1.8 flat, +0.12
+// per unit) was literally wider than the visible frame at close range (2.16
+// units of lateral forgiveness vs. ~0.94 units of actual on-screen half-
+// width at 3 units out), landing hits on targets nowhere near the crosshair
+// and reading as unintended auto-aim. FIRE_RAY_TOLERANCE must stay above
+// WANDO_STREAM_OFFSET (each wingtip stream's own ray is already that far
+// from the visual crosshair) or a target standing exactly on the crosshair
+// line stops being hit by either stream at all — caught via a direct-hit
+// regression test before shipping the first (too aggressive) cut of this
+// value. These stay comfortably inside the visible frame's horizontal
+// half-width at medium-to-long range, where the "hits things off-screen"
+// complaint actually came from; very close range (a few units out) still
+// has some unavoidable slack from the wingtip offset itself, same as real
+// wing-mounted guns only truly converging at one reference range.
+export const FIRE_RAY_TOLERANCE = 1.3
+export const FIRE_RAY_SPREAD = 0.05
 
 // Wando is flying a starfighter, not melee-ing on foot — override the
 // Vanguard role's melee range with laser-cannon range so manual fire is both
