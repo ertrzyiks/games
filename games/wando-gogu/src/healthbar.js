@@ -35,14 +35,17 @@ export function attachHealthBar(unit, yOffset) {
 
 // Called once per frame with every unit that might have a bar; billboards
 // each bar to face the camera and resizes the fill to the current HP
-// fraction. Units never rotate their own mesh in this game, so copying the
-// camera's world quaternion directly onto a bar parented under the unit's
-// mesh billboards it correctly without any extra math.
+// fraction. The bar is parented under the unit's own mesh, which now does
+// rotate to face its travel direction (see ai.js's moveToward, added for
+// the enemy heroes' directional starfighter silhouette) - so the bar's
+// local quaternion has to counter-rotate against the parent first, not
+// just copy the camera's world quaternion directly, or the bar would
+// inherit the parent's spin instead of staying flat-on to the camera.
 export function updateHealthBars(units, camera) {
   for (const unit of units) {
     const bar = unit.healthBar
     if (!unit.alive || !bar) continue
-    bar.pivot.quaternion.copy(camera.quaternion)
+    bar.pivot.quaternion.copy(unit.mesh.quaternion).invert().multiply(camera.quaternion)
     const frac = Math.max(0.001, unit.hp / unit.maxHp)
     bar.fill.scale.x = WIDTH * frac
     bar.fill.position.x = -(WIDTH / 2) * (1 - frac)

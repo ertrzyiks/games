@@ -217,6 +217,10 @@ function moveToward(unit, dest, dt) {
   const dz = dest.z - unit.mesh.position.z
   const dist = Math.hypot(dx, dz)
   if (dist < 0.05) return
+  // Harmless for the mostly-symmetric creep/ally-bot shapes, but needed now
+  // that enemy heroes are directional starfighter silhouettes - otherwise
+  // they'd slide around always facing whatever way they originally spawned.
+  unit.mesh.rotation.y = Math.atan2(dx, -dz)
   const step = Math.min(dist, unit.speed * dt)
   unit.mesh.position.x += (dx / dist) * step
   unit.mesh.position.z += (dz / dist) * step

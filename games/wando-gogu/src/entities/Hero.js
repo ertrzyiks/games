@@ -34,7 +34,11 @@ function clamp(v, lo, hi) {
 export class Hero extends Unit {
   constructor(role, team, spawnX, spawnZ, { isPlayer = false } = {}) {
     const stats = HERO_STATS[role]
-    const mesh = isPlayer ? createPlayerShipMesh(team) : createHeroMesh(role, team)
+    // The whole enemy squadron reads as starfighters too, not just Wando -
+    // only ally bots keep the per-role silhouette set (box/sphere/cylinder/
+    // cone), which stays meaningful since the player only ever sees them as
+    // teammates, never targets.
+    const mesh = isPlayer || team === TEAM.ENEMY ? createPlayerShipMesh(team) : createHeroMesh(role, team)
     mesh.position.x = spawnX
     mesh.position.z = spawnZ
     super({
