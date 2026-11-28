@@ -11,9 +11,14 @@ import { TEAM, ROCKET_SPEED } from './config.js'
 // reads as a blaster bolt rather than a bullet. MeshBasicMaterial is unlit
 // (ignores scene lighting), which already gives it a flat, glowing-against
 // the-lit-scene look typical of a blaster shot.
-const PROJECTILE_GEOMETRY = new THREE.CylinderGeometry(0.045, 0.045, 0.38, 6)
+// Ally (the player's side) bolts are a bit longer and green, distinct from
+// the enemy's — split per team the same way the materials already are.
+const PROJECTILE_GEOMETRY = {
+  [TEAM.ALLY]: new THREE.CylinderGeometry(0.045, 0.045, 0.55, 6),
+  [TEAM.ENEMY]: new THREE.CylinderGeometry(0.045, 0.045, 0.38, 6),
+}
 const PROJECTILE_MATERIAL = {
-  [TEAM.ALLY]: new THREE.MeshBasicMaterial({ color: 0x5ad1ff }),
+  [TEAM.ALLY]: new THREE.MeshBasicMaterial({ color: 0x39ff6a }),
   [TEAM.ENEMY]: new THREE.MeshBasicMaterial({ color: 0xff4433 }),
 }
 const UP = new THREE.Vector3(0, 1, 0)
@@ -55,7 +60,7 @@ export function createEffectsSystem(scene) {
   }
 
   function spawnProjectileTo(attacker, targetPoint, fromOverride) {
-    const mesh = new THREE.Mesh(PROJECTILE_GEOMETRY, PROJECTILE_MATERIAL[attacker.team])
+    const mesh = new THREE.Mesh(PROJECTILE_GEOMETRY[attacker.team], PROJECTILE_MATERIAL[attacker.team])
     // Use each end's own height — forcing both ends flat (a leftover from
     // when every shot was ground-to-ground) is exactly what made Wando's
     // shots fire level regardless of her pitch: her endpoint's Y (computed
