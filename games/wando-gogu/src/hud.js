@@ -378,16 +378,27 @@ export function createHud(container) {
   // heading: 0deg points straight up the screen = dead ahead). Positioned
   // with an outward offset (not literally on a single center pixel) since a
   // direction needs some length to actually read as pointing somewhere.
+  // Big on purpose: a 60x46 chevron well clear of the crosshair/hit marker,
+  // with a black outline (stacked tight drop-shadows) and a red glow.
   const damageIndicator = document.createElement('div')
   damageIndicator.style.cssText =
     'position:absolute;left:50%;top:50%;width:0;height:0;opacity:0;pointer-events:none;' +
     'transition:opacity 500ms ease-out,transform 500ms ease-out'
   damageIndicator.innerHTML =
-    '<div style="position:absolute;left:-14px;top:-74px;width:0;height:0;' +
-    'border-left:14px solid transparent;border-right:14px solid transparent;' +
-    'border-bottom:22px solid #ff3030;filter:drop-shadow(0 0 4px #000)"></div>'
+    '<div style="position:absolute;left:-30px;top:-130px;width:0;height:0;' +
+    'border-left:30px solid transparent;border-right:30px solid transparent;' +
+    'border-bottom:46px solid #ff2a2a;' +
+    'filter:drop-shadow(0 0 1.5px #000) drop-shadow(0 0 1.5px #000) drop-shadow(0 0 12px rgba(255,40,40,0.95))"></div>'
   root.appendChild(damageIndicator)
   let damageIndicatorTimer = null
+
+  // Red screen-edge flash on every hit taken, so damage registers even when
+  // your eyes are on the target rather than the chevron.
+  const damageFlash = document.createElement('div')
+  damageFlash.style.cssText =
+    'position:absolute;inset:0;pointer-events:none;opacity:0;' +
+    'box-shadow:inset 0 0 90px 30px rgba(255,20,20,0.75)'
+  root.appendChild(damageFlash)
 
   // Gyroscope instrument — a cockpit artificial-horizon ball (pitch, as a
   // vertical sky/ground split) plus a rotating heading marker (yaw). Added
@@ -624,15 +635,23 @@ export function createHud(container) {
     setDamageDirection(angleDeg) {
       clearTimeout(damageIndicatorTimer)
       damageIndicator.style.transition = 'none'
-      damageIndicator.style.transform = `translate(-50%,-50%) rotate(${angleDeg}deg) scale(0.6)`
+      damageIndicator.style.transform = `translate(-50%,-50%) rotate(${angleDeg}deg) scale(1.4)`
       damageIndicator.style.opacity = '0'
+      damageFlash.style.transition = 'none'
+      damageFlash.style.opacity = '1'
+      // Force a style flush so opacity:1 is actually applied before the
+      // fade below starts — otherwise 1 -> 0 coalesces and nothing shows.
+      void damageFlash.offsetWidth
       requestAnimationFrame(() => {
-        damageIndicator.style.transition = 'opacity 500ms ease-out,transform 500ms ease-out'
+        damageIndicator.style.transition = 'opacity 120ms ease-out,transform 160ms ease-out'
         damageIndicator.style.transform = `translate(-50%,-50%) rotate(${angleDeg}deg) scale(1)`
         damageIndicator.style.opacity = '1'
+        damageFlash.style.transition = 'opacity 600ms ease-out'
+        damageFlash.style.opacity = '0'
         damageIndicatorTimer = setTimeout(() => {
+          damageIndicator.style.transition = 'opacity 500ms ease-out,transform 500ms ease-out'
           damageIndicator.style.opacity = '0'
-        }, 180)
+        }, 550)
       })
     },
     spawnGoldGain(amount) {
