@@ -12,6 +12,12 @@ import {
   TURBO_COOLDOWN_MS,
   WANDO_STREAM_OFFSET,
   WANDO_COLLISION_RADIUS,
+  PITCH_LIMIT,
+  ENEMY_ACE_HUNT_RADIUS,
+  ENEMY_ACE_ROCKET_RANGE,
+  ENEMY_ACE_ROCKET_COOLDOWN_MS,
+  ENEMY_ACE_TURBO_COOLDOWN_MS,
+  ENEMY_ACE_STEER_GAIN,
   otherTeam,
 } from './config.js'
 
@@ -151,8 +157,8 @@ function findForwardTarget(unit, world, extraTolerance = 0, aimRay) {
 // Explodes in a radius wherever it lands — on a direct hit's position, or
 // at max range if nothing was hit. Returns true if it actually fired (false
 // if on cooldown).
-export function fireRocket(unit, world, now, aimRay) {
-  if (!unit.alive || now - unit.lastRocketAt < ROCKET_COOLDOWN_MS) return false
+export function fireRocket(unit, world, now, aimRay, cooldownMs = ROCKET_COOLDOWN_MS) {
+  if (!unit.alive || now - unit.lastRocketAt < cooldownMs) return false
   unit.lastRocketAt = now
 
   const origin = aimRay ? aimRay.origin : unit.position
@@ -172,8 +178,8 @@ export function fireRocket(unit, world, now, aimRay) {
 
 // Wando's other special action: a temporary speed boost. Returns true if it
 // actually activated (false if on cooldown).
-export function activateTurbo(unit, now) {
-  if (!unit.alive || now - unit.lastTurboAt < TURBO_COOLDOWN_MS) return false
+export function activateTurbo(unit, now, cooldownMs = TURBO_COOLDOWN_MS) {
+  if (!unit.alive || now - unit.lastTurboAt < cooldownMs) return false
   unit.lastTurboAt = now
   unit.turboUntil = now + TURBO_DURATION_MS
   return true
@@ -210,6 +216,71 @@ export function towerStep(tower, world, now) {
   tower.aimTarget = candidate
   tower.aimStart = now
   world.effects.startAimLine(tower, candidate)
+}
+
+// The single enemy hero — an aggressive AI "ace," distinct from the generic
+// creep/bot-hero chase-and-attack loop (aiStep). Flies like a plane, same
+// as the player: constant forward flight, steering only changes heading
+// (Hero.flyForward) — just AI-steered via steerToward below instead of
+// input-steered. Hunts the player specifically whenever within
+// ENEMY_ACE_HUNT_RADIUS (much larger than the normal AGGRO_RADIUS, so it's
+// actively seeking her out, not just reacting to whatever wanders close),
+// falling back to the nearest enemy unit, then to just advancing toward
+// the ally base if nothing's in hunt range. Also uses the player's own
+// rocket/turbo kit, on its own (faster) cooldowns.
+export function aceStep(unit, world, now, dt) {
+  if (!unit.alive) return
+
+  // Same physical collision rule as the player — see aiStep's isPlayer
+  // branch — so ramming the ace is a legitimate (if risky) counter-play.
+  const collided = world.nearestEnemyInRadius(unit, WANDO_COLLISION_RADIUS)
+  if (collided) {
+    unit.takeDamage(unit.hp, collided)
+    return
+  }
+
+  const player = world.heroes.find((h) => h.isPlayer && h.alive)
+  const target =
+    player && unit.distanceTo(player) <= ENEMY_ACE_HUNT_RADIUS
+      ? player
+      : world.nearestEnemyInRadius(unit, ENEMY_ACE_HUNT_RADIUS)
+
+  steerToward(unit, target ? target.position : unit.getAdvanceTarget())
+  unit.flyForward(dt, now)
+
+  if (target) {
+    const dist = unit.distanceTo(target)
+    if (dist <= unit.attackRange && unit.canAttack(now)) {
+      unit.attack(target, now)
+      world.effects.triggerAttackEffect(unit, target)
+    }
+    if (dist <= ENEMY_ACE_ROCKET_RANGE) {
+      fireRocket(unit, world, now, undefined, ENEMY_ACE_ROCKET_COOLDOWN_MS)
+    }
+  }
+
+  activateTurbo(unit, now, ENEMY_ACE_TURBO_COOLDOWN_MS)
+}
+
+// Sets steer.x/y (the same -1..1 stick values input.js feeds the player)
+// toward targetPos, proportional to the angular error — Hero.flyForward
+// does the actual turning/clamping from there, identically for AI or input.
+function steerToward(unit, targetPos) {
+  const dx = targetPos.x - unit.position.x
+  const dz = targetPos.z - unit.position.z
+  const dy = targetPos.y - unit.position.y
+  const desiredYaw = Math.atan2(dx, -dz)
+  const desiredPitch = clamp(Math.atan2(dy, Math.hypot(dx, dz)), -PITCH_LIMIT, PITCH_LIMIT)
+  unit.steer.x = clamp(normalizeAngle(desiredYaw - unit.yaw) * ENEMY_ACE_STEER_GAIN, -1, 1)
+  unit.steer.y = clamp((desiredPitch - unit.pitch) * ENEMY_ACE_STEER_GAIN, -1, 1)
+}
+
+function normalizeAngle(angle) {
+  return Math.atan2(Math.sin(angle), Math.cos(angle))
+}
+
+function clamp(v, lo, hi) {
+  return Math.min(hi, Math.max(lo, v))
 }
 
 function moveToward(unit, dest, dt) {

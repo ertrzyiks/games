@@ -1,4 +1,4 @@
-import { aiStep, attackOnlyStep, towerStep } from './ai.js'
+import { aiStep, aceStep, attackOnlyStep, towerStep } from './ai.js'
 import { Creep, randomLaneX } from './entities/Creep.js'
 import { createEffectsSystem } from './effects.js'
 import { createRubbleMesh } from './visuals.js'
@@ -108,7 +108,11 @@ export class World {
         if (!hero.isPlayer && now >= hero.deadUntil) hero.respawn(now)
         continue
       }
-      aiStep(hero, this, now, dt)
+      if (hero.isAce) {
+        aceStep(hero, this, now, dt)
+      } else {
+        aiStep(hero, this, now, dt)
+      }
     }
 
     for (const creep of this.creeps) {
@@ -159,10 +163,22 @@ export class World {
 
   _spawnCreep(team) {
     const laneX = randomLaneX()
-    const creep = new Creep(team, laneX, BASE_Z[team])
+    const spawnZ = this._randomCreepSpawnZ(team)
+    const creep = new Creep(team, laneX, spawnZ)
     creep.onDeath = () => this.awardGold(creep, GOLD_FOR_CREEP_KILL)
     this.creeps.push(creep)
     this.scene.add(creep.mesh)
+  }
+
+  // Reinforcements come from the base and from any of that side's still-
+  // standing towers, not just the base — a destroyed tower naturally stops
+  // contributing (it's rubble), no special-casing needed.
+  _randomCreepSpawnZ(team) {
+    const points = [BASE_Z[team]]
+    for (const tower of this.towers) {
+      if (tower.team === team && tower.alive) points.push(tower.mesh.position.z)
+    }
+    return points[Math.floor(Math.random() * points.length)]
   }
 
   _checkWinCondition() {

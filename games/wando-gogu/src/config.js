@@ -113,12 +113,14 @@ export const ALTITUDE_MIN = 1
 export const ALTITUDE_MAX = 28
 
 export const CREEP_STATS = { hp: 55, damage: 9, attackRange: 2, attackIntervalMs: 1000, speed: 4.5 }
-// 2026-11-28: bigger, more frequent waves ("more mobs") — doubled wave size
-// and a shorter interval between waves, now that the longer lane (see
-// LANE_LENGTH) has more room to fill.
-export const CREEP_WAVE_SIZE = 6
-export const CREEP_WAVE_INTERVAL_MS = 10000
-export const CREEP_SPAWN_STAGGER_MS = 500
+// 2026-11-28: bigger, more frequent waves ("more mobs") — bumped again (was
+// 6/10000ms, before that 3/15000ms) now that spawns also come from towers,
+// not just the base (see World.js's _randomCreepSpawnZ), spreading the
+// bigger waves across more points on the map instead of bunching them all
+// at one spawn.
+export const CREEP_WAVE_SIZE = 10
+export const CREEP_WAVE_INTERVAL_MS = 8000
+export const CREEP_SPAWN_STAGGER_MS = 400
 
 // Towers telegraph before firing (TOWER_AIM_MS) so a shot is dodgeable, not
 // instant — see .scratch/wando-gogu-arts/issues/04-towers-base.md.
@@ -165,3 +167,19 @@ export const ROCKET_EXTRA_TOLERANCE = 2.5
 export const TURBO_DURATION_MS = 3000
 export const TURBO_SPEED_MULTIPLIER = 1.8
 export const TURBO_COOLDOWN_MS = 10000
+
+// The single enemy hero (an aggressive "ace") — distinct from the 5 ally
+// hero roles and from the generic creep/bot-hero chase loop entirely:
+// stronger stats, flies like a plane (ai.js's aceStep steers it the same
+// way Hero.flyForward pilots the player, just AI-driven instead of input-
+// driven), hunts the player specifically from much farther away than the
+// normal AGGRO_RADIUS, and uses the player's own rocket/turbo kit instead
+// of a role ability. See .scratch/wando-gogu-arts/issues/05-ai-behavior.md.
+export const ENEMY_ACE_STATS = { hp: 420, damage: 30, attackRange: 12, attackIntervalMs: 450, speed: 11 }
+export const ENEMY_ACE_HUNT_RADIUS = 90
+export const ENEMY_ACE_ROCKET_RANGE = 26
+export const ENEMY_ACE_ROCKET_COOLDOWN_MS = 6000
+export const ENEMY_ACE_TURBO_COOLDOWN_MS = 7000
+// Converts an angular error (radians) into a -1..1 stick value for
+// Hero.flyForward's steer.x/y — higher is a snappier (less floaty) turn.
+export const ENEMY_ACE_STEER_GAIN = 2.5

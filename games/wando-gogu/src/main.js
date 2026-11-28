@@ -68,17 +68,22 @@ const ROLE_ORDER = [
 ]
 
 let wando = null
-for (const team of [TEAM.ALLY, TEAM.ENEMY]) {
-  const baseZ = BASE_Z[team]
-  ROLE_ORDER.forEach((role, i) => {
-    const spawnX = (i - 2) * 4
-    const spawnZ = baseZ - Math.sign(baseZ) * 6
-    const isPlayer = team === TEAM.ALLY && role === HERO_ROLES.VANGUARD
-    const hero = new Hero(role, team, spawnX, spawnZ, { isPlayer })
-    world.addHero(hero)
-    if (isPlayer) wando = hero
-  })
-}
+const allyBaseZ = BASE_Z[TEAM.ALLY]
+ROLE_ORDER.forEach((role, i) => {
+  const spawnX = (i - 2) * 4
+  const spawnZ = allyBaseZ - Math.sign(allyBaseZ) * 6
+  const isPlayer = role === HERO_ROLES.VANGUARD
+  const hero = new Hero(role, TEAM.ALLY, spawnX, spawnZ, { isPlayer })
+  world.addHero(hero)
+  if (isPlayer) wando = hero
+})
+
+// Just one enemy hero — a single aggressive "ace" instead of a mirrored
+// 5-hero squadron, with its own distinct AI (ai.js's aceStep) rather than
+// the generic bot-hero chase loop every creep and ally bot still uses.
+// Spawns (and respawns) exactly at its own base, not offset forward like
+// the other heroes.
+world.addHero(new Hero(HERO_ROLES.VANGUARD, TEAM.ENEMY, 0, BASE_Z[TEAM.ENEMY], { isAce: true }))
 
 // Exposed for debugging/automated smoke tests only.
 window.__debug = { world, wando, camera, ground, scene }

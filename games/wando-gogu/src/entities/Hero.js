@@ -19,6 +19,7 @@ import {
   LANE_HALF,
   LANE_WIDTH,
   TURBO_SPEED_MULTIPLIER,
+  ENEMY_ACE_STATS,
 } from '../config.js'
 import { createHeroMesh, createPlayerShipMesh } from '../visuals.js'
 import { attachHealthBar } from '../healthbar.js'
@@ -32,8 +33,11 @@ function clamp(v, lo, hi) {
 // and 05-ai-behavior.md). Shares the same attack/movement AI loop as creeps
 // (see ../ai.js) except for how its advance/move target is sourced.
 export class Hero extends Unit {
-  constructor(role, team, spawnX, spawnZ, { isPlayer = false } = {}) {
-    const stats = HERO_STATS[role]
+  constructor(role, team, spawnX, spawnZ, { isPlayer = false, isAce = false } = {}) {
+    // The ace (the single enemy hero) gets its own dedicated stat block
+    // instead of a role's — it isn't meant to be one of the 5 balanced
+    // roles, just a stronger, more aggressive standalone threat.
+    const stats = isAce ? ENEMY_ACE_STATS : HERO_STATS[role]
     // The whole enemy squadron reads as starfighters too, not just Wando -
     // only ally bots keep the per-role silhouette set (box/sphere/cylinder/
     // cone), which stays meaningful since the player only ever sees them as
@@ -53,6 +57,7 @@ export class Hero extends Unit {
     })
     this.role = role
     this.isPlayer = isPlayer
+    this.isAce = isAce
     if (isPlayer) {
       this.attackRange = WANDO_ATTACK_RANGE
       this.attackIntervalMs = WANDO_ATTACK_INTERVAL_MS
