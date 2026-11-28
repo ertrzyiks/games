@@ -166,3 +166,14 @@ units) of her, she takes damage equal to her own current HP (an instant kill, sa
 rule as any other damage — an active Guard Up/Fortify-style shield still mitigates it, just not
 necessarily fully) and the normal death/crash sequence takes over from there, same as being shot
 down. Ally units never trigger this — only enemies.
+
+## 2026-11-28 — HUD instrument repositioning: gyro to top-left, HP as a dial
+
+- **Gyroscope** moved from bottom-left to top-left (`left:16px;top:16px`), freeing up the
+  bottom-left corner.
+- **Wando's own HP** is no longer a plain bar — it's a half-circle dial (a dome, flat edge down)
+  with fixed red/yellow/green danger zones and a needle pointing at her current HP fraction, with
+  the absolute HP points remaining (not a percentage) shown as a number in the dome's middle.
+  Visually this reads much more like a cockpit instrument, matching the gyro it now sits near.
+  Moved to the bottom-right corner, stacked just above the existing ability/fire buttons (which
+  already occupy the very bottom-right corner) rather than overlapping them.

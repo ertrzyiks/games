@@ -94,20 +94,30 @@ export function createHud(container) {
     icon.fill.style.background = frac > 0 ? icon.color : '#2a2a2a'
   }
 
-  // Wando's own HP and gold sit just below the strip, on opposite sides.
-  const wandoWrap = document.createElement('div')
-  wandoWrap.style.cssText = 'position:absolute;top:32px;left:10px;display:flex;align-items:center;gap:6px'
-  root.appendChild(wandoWrap)
-  const wandoLabel = document.createElement('span')
-  wandoLabel.textContent = 'Wando'
-  wandoLabel.style.cssText = 'font-size:11px'
-  const wandoTrack = document.createElement('div')
-  wandoTrack.style.cssText = 'width:70px;height:8px;background:rgba(0,0,0,0.4);border-radius:4px;overflow:hidden'
-  const wandoFill = document.createElement('div')
-  wandoFill.style.cssText = 'height:100%;background:#5ad1ff;width:100%'
-  wandoTrack.appendChild(wandoFill)
-  wandoWrap.appendChild(wandoLabel)
-  wandoWrap.appendChild(wandoTrack)
+  // Wando's own HP — a half-circle dial (dome, flat edge down) with fixed
+  // green/yellow/red danger zones and a needle pointing at her current HP
+  // fraction, replacing the earlier plain bar. The number inside is her
+  // absolute remaining HP points, not a bare fraction.
+  const hpGaugeWrap = document.createElement('div')
+  // Stacked above the ability/fire buttons (bottom:20px, 70px tall), which
+  // already occupy the very bottom-right corner, rather than overlapping
+  // them.
+  hpGaugeWrap.style.cssText = 'position:absolute;right:10px;bottom:96px;width:160px;height:100px'
+  hpGaugeWrap.innerHTML =
+    '<svg viewBox="0 0 160 100" width="160" height="100">' +
+    '<path d="M10,84 A70,70 0 0 1 150,84 Z" fill="rgba(0,0,0,0.55)" stroke="#cfd8e3" stroke-width="2"/>' +
+    '<path d="M18,84 A62,62 0 0 1 49,30.3" fill="none" stroke="#ff4d4d" stroke-width="12"/>' +
+    '<path d="M49,30.3 A62,62 0 0 1 111,30.3" fill="none" stroke="#ffd23f" stroke-width="12"/>' +
+    '<path d="M111,30.3 A62,62 0 0 1 142,84" fill="none" stroke="#3ddc73" stroke-width="12"/>' +
+    '<line class="hp-gauge-needle" x1="80" y1="84" x2="32" y2="84" stroke="#fff" stroke-width="3" ' +
+    'stroke-linecap="round" style="transform-origin:80px 84px"/>' +
+    '<circle cx="80" cy="84" r="5" fill="#fff"/>' +
+    '<text class="hp-gauge-number" x="80" y="62" text-anchor="middle" font-size="24" font-weight="bold" ' +
+    'fill="#fff" style="text-shadow:0 0 3px #000">0</text>' +
+    '</svg>'
+  root.appendChild(hpGaugeWrap)
+  const hpNeedle = hpGaugeWrap.querySelector('.hp-gauge-needle')
+  const hpNumber = hpGaugeWrap.querySelector('.hp-gauge-number')
 
   // Gold — a placeholder economy for a later shop, see
   // .scratch/wando-gogu-arts/issues/04-towers-base.md.
@@ -241,7 +251,7 @@ export function createHud(container) {
   const GYRO_SIZE = 84
   const gyroWrap = document.createElement('div')
   gyroWrap.style.cssText =
-    `position:absolute;left:20px;bottom:20px;width:${GYRO_SIZE}px;height:${GYRO_SIZE}px;` +
+    `position:absolute;left:16px;top:16px;width:${GYRO_SIZE}px;height:${GYRO_SIZE}px;` +
     'border-radius:50%;overflow:hidden;border:3px solid #cfd8e3;background:#000'
   root.appendChild(gyroWrap)
 
@@ -286,8 +296,10 @@ export function createHud(container) {
     rocketButton: rocket.button,
     turboButton: turbo.button,
     restartButton: restartBtn,
-    setWandoHp(frac) {
-      wandoFill.style.width = `${Math.max(0, frac) * 100}%`
+    setWandoHp(hp, maxHp) {
+      const frac = Math.max(0, Math.min(1, hp / maxHp))
+      hpNeedle.style.transform = `rotate(${frac * 180}deg)`
+      hpNumber.textContent = String(Math.max(0, Math.round(hp)))
     },
     setAllyBaseHp(frac) {
       allyBase.fill.style.width = `${Math.max(0, frac) * 100}%`

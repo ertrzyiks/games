@@ -52,7 +52,11 @@ export class World {
     this.effects.cancelAimLine(tower) // in case it died mid-telegraph
     tower.mesh.visible = false // also hides its health-bar child
     const rubble = createRubbleMesh()
-    rubble.position.copy(tower.mesh.position)
+    // Only x/z, not y: tower.mesh.position.y is lifted to sit the cylinder's
+    // *center* at the right height for its base to touch the ground, but
+    // the rubble chunks are already built expecting a ground-level (y≈0)
+    // parent — copying the tower's y too left rubble floating in midair.
+    rubble.position.set(tower.mesh.position.x, 0, tower.mesh.position.z)
     this.scene.add(rubble)
   }
 

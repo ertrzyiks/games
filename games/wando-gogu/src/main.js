@@ -239,7 +239,7 @@ function animate() {
     camera.lookAt(crash.crashPoint)
   }
 
-  hud.setWandoHp(wando.hp / wando.maxHp)
+  hud.setWandoHp(wando.hp, wando.maxHp)
   hud.setAllyBaseHp(world.strongholds[TEAM.ALLY].hp / world.strongholds[TEAM.ALLY].maxHp)
   hud.setEnemyBaseHp(world.strongholds[TEAM.ENEMY].hp / world.strongholds[TEAM.ENEMY].maxHp)
   const abilityElapsed = now - wando.lastAbilityAt
