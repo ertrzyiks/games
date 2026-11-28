@@ -37,6 +37,14 @@ function buildPalette() {
       const btn = document.createElement('button')
       btn.className = 'palette-block'
       btn.textContent = block.label
+      if (block.description) {
+        const info = document.createElement('span')
+        info.className = 'info-icon'
+        info.textContent = 'ⓘ' // ⓘ
+        info.title = block.description
+        info.addEventListener('click', (e) => e.stopPropagation())
+        btn.appendChild(info)
+      }
       btn.addEventListener('click', () => addNode(block.id, 60 + Math.random() * 40, 60 + Math.random() * 300))
       container.appendChild(btn)
     }
@@ -154,6 +162,13 @@ function renderNode(node) {
   const label = document.createElement('div')
   label.className = 'label'
   label.textContent = (node.id === rootId ? '★ ' : '') + (def ? def.label : node.type)
+  if (def?.description) {
+    const info = document.createElement('span')
+    info.className = 'info-icon'
+    info.textContent = 'ⓘ' // ⓘ
+    info.title = def.description
+    label.appendChild(info)
+  }
   el.appendChild(label)
 
   for (const paramDef of def?.params || []) {
@@ -238,7 +253,14 @@ function deleteSubtree(id) {
 let dragState = null
 
 function startNodeDrag(e, id) {
-  if (e.target.closest('.port') || e.target.closest('button') || e.target.closest('input') || e.target.closest('select')) return
+  if (
+    e.target.closest('.port') ||
+    e.target.closest('button') ||
+    e.target.closest('input') ||
+    e.target.closest('select') ||
+    e.target.closest('.info-icon')
+  )
+    return
   const node = nodes.get(id)
   dragState = { mode: 'move', id, startX: e.clientX, startY: e.clientY, origX: node.x, origY: node.y }
   e.target.closest('.node').style.cursor = 'grabbing'

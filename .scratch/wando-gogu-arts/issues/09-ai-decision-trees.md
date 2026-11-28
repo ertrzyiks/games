@@ -89,3 +89,19 @@ references to it, and editor.html was never part of the build in the first place
 command was needed to "start them both" — `pnpm run dev` already serves both pages from the one
 Vite dev server (editor.html, like any `.html` file in the project root, is served automatically);
 the link just makes that discoverable instead of requiring the URL to be typed by hand.
+
+## 2026-11-28 — descriptions for every block, as a hover tooltip not inline text
+
+Every entry in `BLOCK_CATALOG` got a `description` explaining what it does. First tried showing a
+truncated 2-line caption directly on each node, but the user asked for a small "ⓘ" icon with a
+tooltip instead — not shown immediately, so the graph stays compact. Both the palette buttons and
+placed nodes now show the icon (next to the label); hovering it reveals the full description via
+the browser's native `title` tooltip. Needed two small follow-on fixes so the icon doesn't
+interfere with existing interactions: clicking a palette block's icon no longer also adds a node
+(`stopPropagation` on the icon's own click), and starting a drag from a node's icon no longer
+drags the node (added to `startNodeDrag`'s exclusion list alongside ports/buttons/inputs/selects).
+
+The added description text never reaches the production game bundle: nothing in the game's own
+runtime imports `BLOCK_CATALOG` (only `editorMain.js` does), so Rollup's tree-shaking drops the
+whole array from the build — confirmed by the build output staying byte-for-byte identical in size
+before and after adding the descriptions.
