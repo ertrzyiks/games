@@ -223,6 +223,10 @@ export const MODULE_CATALOG = [
 // How close to her own base the player needs to be for the shop to open.
 export const SHOP_RADIUS = 22
 
+// Event log — stored entries capped here (World.js's _logKill); the HUD
+// only ever displays the last handful anyway (see hud.js's MAX_LOG_LINES).
+export const MAX_LOG_ENTRIES = 50
+
 // The single enemy hero (an aggressive "ace") — distinct from the 5 ally
 // hero roles and from the generic creep/bot-hero chase loop entirely:
 // stronger stats, flies like a plane (ai.js's aceStep steers it the same

@@ -70,3 +70,14 @@ unaffected — still the shared chase-and-attack loop above, unchanged.
 - **Wave size and frequency bumped again** (6 → 10 creeps per wave, interval 10s → 8s, stagger
   500ms → 400ms) now that spawns are spread across three points instead of bunching everyone at
   one.
+
+## 2026-11-28 — an event log
+
+A new HUD panel below the gyro (top-left corner) logs "X destroyed Y" for every kill — mob, tower,
+base, or hero on either side — except mob-vs-mob, explicitly excluded since opposing creep waves
+clash constantly and that'd drown out everything else worth reading. `World.js`'s `_logKill`
+reads `victim.lastDamagedBy` (already set on every hit via `Unit.takeDamage`, regardless of unit
+type) so it needed no special-casing per kill site beyond being wired into every `onDeath` —
+including two that previously had none at all (ally bot heroes, and the strongholds/bases, which
+until now never triggered anything on death beyond the win-condition check). Capped at 50 stored
+entries; the HUD only ever shows the last 6.

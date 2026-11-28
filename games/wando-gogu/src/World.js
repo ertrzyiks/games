@@ -18,6 +18,7 @@ import {
   MODULE_CATALOG,
   MODULE_SLOT,
   SHOP_RADIUS,
+  MAX_LOG_ENTRIES,
   otherTeam,
 } from './config.js'
 
@@ -44,20 +45,29 @@ export class World {
     // 3 specialized slots (exactly one cannon/armor/engine at a time) + 3
     // generic utility slots — see config.js's MODULE_CATALOG/MODULE_SLOT.
     this.equippedModules = { cannon: null, armor: null, engine: null, utility: [null, null, null] }
+    // Event log — "X destroyed Y" for every kill except mob-vs-mob (too
+    // frequent/low-value to be worth reading) — see _logKill. Capped so a
+    // long match doesn't grow this unboundedly; the HUD only ever shows the
+    // last few anyway.
+    this.eventLog = []
   }
 
   addHero(hero) {
     this.heroes.push(hero)
     this.scene.add(hero.mesh)
-    if (hero.isAce) {
-      hero.onDeath = () => this.awardXp(hero, XP_FOR_ACE_KILL)
+    hero.onDeath = () => {
+      if (hero.isAce) this.awardXp(hero, XP_FOR_ACE_KILL)
+      this._logKill(hero)
     }
   }
 
   addTower(tower) {
     this.towers.push(tower)
     this.scene.add(tower.mesh)
-    tower.onDeath = () => this._onTowerDestroyed(tower)
+    tower.onDeath = () => {
+      this._onTowerDestroyed(tower)
+      this._logKill(tower)
+    }
   }
 
   // Stops shooting happens for free (towerStep already skips !alive units)
@@ -135,9 +145,33 @@ export class World {
     return !!base && hero.distanceTo(base) <= SHOP_RADIUS
   }
 
+  // "X destroyed Y" for every kill except mob-vs-mob — those happen
+  // constantly as opposing creep waves clash and would drown out
+  // everything else worth reading. `victim.lastDamagedBy` (set on every hit
+  // — see Unit.takeDamage) is whoever landed the killing blow, regardless
+  // of unit type, so this needs no special-casing per kill site beyond
+  // being wired into every onDeath.
+  _logKill(victim) {
+    const killer = victim.lastDamagedBy
+    if (!killer) return
+    if (killer.kind === 'creep' && victim.kind === 'creep') return
+    this.eventLog.push(`${this._unitLabel(killer)} destroyed ${this._unitLabel(victim)}`)
+    if (this.eventLog.length > MAX_LOG_ENTRIES) this.eventLog.shift()
+  }
+
+  _unitLabel(unit) {
+    if (unit.isPlayer) return 'Player'
+    if (unit.kind === 'creep') return 'Mob'
+    if (unit.kind === 'tower') return 'Tower'
+    if (unit.kind === 'base') return 'Base'
+    if (unit.kind === 'hero') return unit.team === TEAM.ENEMY ? 'Enemy Hero' : 'Ally Hero'
+    return 'Unknown'
+  }
+
   addStronghold(team, stronghold) {
     this.strongholds[team] = stronghold
     this.scene.add(stronghold.mesh)
+    stronghold.onDeath = () => this._logKill(stronghold)
   }
 
   allAlive() {
@@ -234,6 +268,7 @@ export class World {
     creep.onDeath = () => {
       this.awardGold(creep, GOLD_FOR_CREEP_KILL)
       this.awardXp(creep, XP_FOR_CREEP_KILL)
+      this._logKill(creep)
     }
     this.creeps.push(creep)
     this.scene.add(creep.mesh)

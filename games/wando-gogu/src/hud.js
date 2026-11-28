@@ -382,6 +382,17 @@ export function createHud(container) {
     'transform:translate(-50%,-50%);box-shadow:0 0 2px #000'
   gyroWrap.appendChild(nose)
 
+  // Event log — "X destroyed Y" lines fed by World.js's eventLog, appended
+  // one at a time (main.js diffs against the array's length each frame
+  // rather than rebuilding this every frame). Sits below the gyro, in the
+  // same top-left corner.
+  const MAX_LOG_LINES = 6
+  const logWrap = document.createElement('div')
+  logWrap.style.cssText =
+    `position:absolute;left:16px;top:${16 + GYRO_SIZE + 8}px;width:210px;` +
+    'display:flex;flex-direction:column;gap:3px;font-size:11px'
+  root.appendChild(logWrap)
+
   const overlay = document.createElement('div')
   overlay.style.cssText =
     'position:absolute;inset:0;display:none;align-items:center;justify-content:center;' +
@@ -444,6 +455,17 @@ export function createHud(container) {
     setShopAvailable(available) {
       shopButton.style.display = available ? 'block' : 'none'
       if (!available) shopPanel.style.display = 'none' // auto-close if you fly off
+    },
+    addLogEntry(text) {
+      const line = document.createElement('div')
+      line.textContent = text
+      line.style.cssText =
+        'color:#fff;text-shadow:0 0 3px #000;background:rgba(0,0,0,0.4);border-radius:4px;' +
+        'padding:2px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis'
+      logWrap.appendChild(line)
+      while (logWrap.children.length > MAX_LOG_LINES) {
+        logWrap.removeChild(logWrap.firstChild)
+      }
     },
     moduleBuyButtons: Object.fromEntries(Object.entries(moduleRows).map(([id, r]) => [id, r.buyBtn])),
     // Called every frame; cheap (a dozen small DOM writes) and the panel is
