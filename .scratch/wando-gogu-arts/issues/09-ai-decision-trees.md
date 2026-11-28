@@ -79,3 +79,13 @@ was caught and fixed in the process: writing a tree/assignments JSON file (both 
 imported by the game) made Vite's own watcher issue a full-reload to every connected client
 including the editor's own tab, wiping its in-memory state right after every save — fixed by
 excluding `src/aiTrees/trees/**` and `assignments.json` from Vite's `server.watch`.
+
+## 2026-11-28 — a dev-only link from the game to the editor
+
+A small "✎ AI Editor" link now appears in the HUD (under the gold counter), opening editor.html
+in a new tab — `import.meta.env.DEV` gates it, which Vite replaces with a literal `false` in the
+production build, so the branch is dead code there (confirmed: the built JS contains zero
+references to it, and editor.html was never part of the build in the first place). No separate
+command was needed to "start them both" — `pnpm run dev` already serves both pages from the one
+Vite dev server (editor.html, like any `.html` file in the project root, is served automatically);
+the link just makes that discoverable instead of requiring the URL to be typed by hand.

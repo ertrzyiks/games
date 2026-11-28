@@ -137,6 +137,22 @@ export function createHud(container) {
   goldPopupLayer.style.cssText = 'position:absolute;top:32px;right:10px'
   root.appendChild(goldPopupLayer)
 
+  // Dev-only link to the AI decision-tree editor (editor.html) — see
+  // .scratch/wando-gogu-arts/issues/09-ai-decision-trees.md. Vite replaces
+  // import.meta.env.DEV with a literal `false` in the production build, so
+  // this branch is dead code there and the link never ships to players.
+  if (import.meta.env.DEV) {
+    const editorLink = document.createElement('a')
+    editorLink.textContent = '✎ AI Editor'
+    editorLink.href = './editor.html'
+    editorLink.target = '_blank'
+    editorLink.rel = 'noopener'
+    editorLink.style.cssText =
+      'position:absolute;top:52px;right:10px;font-size:11px;color:#9b6bff;' +
+      'text-shadow:0 0 3px #000;pointer-events:auto;text-decoration:underline'
+    root.appendChild(editorLink)
+  }
+
   // Respawn countdown — shown only while Wando's crash sequence is grounded.
   const countdown = document.createElement('div')
   countdown.style.cssText =
