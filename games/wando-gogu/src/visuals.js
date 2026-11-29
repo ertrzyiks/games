@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { HERO_ROLES, TEAM_COLOR } from './config.js'
+import { HERO_ROLES, TEAM_COLOR, BASE_Z, otherTeam } from './config.js'
 import { bakeUnit } from './models/common.js'
 import * as armor from './models/armor.js'
 
@@ -61,12 +61,22 @@ export function createCreepMesh(team) {
   return themed('creep', team)
 }
 
+// Static structures never turn, so point them at the opposing base once —
+// models are built facing -Z, which only suits the ally side (ally base is
+// at +Z); without this, enemy towers aim their cannons away from the
+// player's base.
+function faceEnemyBase(mesh, team) {
+  const towardEnemy = Math.sign(BASE_Z[otherTeam(team)] - BASE_Z[team])
+  mesh.rotation.y = Math.atan2(0, -towardEnemy)
+  return mesh
+}
+
 export function createTowerMesh(team) {
-  return themed('tower', team)
+  return faceEnemyBase(themed('tower', team), team)
 }
 
 export function createBaseMesh(team) {
-  return themed('base', team)
+  return faceEnemyBase(themed('base', team), team)
 }
 
 const RUBBLE_COLORS = [0x6b5d52, 0x554940, 0x7a6a5c, 0x4a4039]
