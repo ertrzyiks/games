@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { TEAM, TEAM_COLOR } from '../config.js'
 
 // Shared building blocks for the prototype vehicle/structure models shown in
@@ -129,4 +130,60 @@ export function triangleCount(object) {
     tris += (g.index ? g.index.count : g.attributes.position.count) / 3
   })
   return Math.round(tris)
+}
+
+// --- in-game unit meshes ------------------------------------------------------
+//
+// Turns a family's builder (a Group of many small parts) into what the game
+// needs for a unit's `mesh`:
+//  - a ROOT THREE.Mesh — the unit's team-colored hull — with its OWN
+//    geometry and material instance. The game treats unit.mesh as a single
+//    Mesh: effects.js flashes `mesh.material.emissive` on hits (a shared
+//    material would flash every unit of the team), and World.js disposes
+//    `mesh.geometry`/`mesh.material` when a mob is removed.
+//  - every other part merged into ONE child mesh per material, with the
+//    merged geometry + material shared by all units of that team/type —
+//    a mob is ~5 draw calls instead of ~25 separate parts.
+//  - the root sits `lift` above the model's ground origin, matching the old
+//    primitive meshes' origin heights, so everything positioned relative to
+//    mesh.position (health bars, aim lines, projectile targets, rubble) is
+//    unchanged.
+const KEEP_ATTRIBUTES = ['position', 'normal', 'uv']
+const bakedCache = new Map()
+
+function bake(build, team, lift) {
+  const group = build(team)
+  group.updateMatrixWorld(true)
+  const { hull, hullSmooth } = materials(team)
+  const buckets = new Map()
+  group.traverse((o) => {
+    if (!o.isMesh) return
+    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()
+    g.clearGroups()
+    for (const name of Object.keys(g.attributes)) if (!KEEP_ATTRIBUTES.includes(name)) g.deleteAttribute(name)
+    if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2))
+    g.applyMatrix4(o.matrixWorld)
+    g.translate(0, -lift, 0)
+    if (!buckets.has(o.material)) buckets.set(o.material, [])
+    buckets.get(o.material).push(g)
+  })
+  let root = null
+  const parts = []
+  for (const [material, geometries] of buckets) {
+    const geometry = mergeGeometries(geometries)
+    for (const g of geometries) g.dispose()
+    if (!root && (material === hull || material === hullSmooth)) root = { material, geometry }
+    else parts.push({ material, geometry })
+  }
+  return { root, parts }
+}
+
+export function bakeUnit(cacheKey, build, team, lift) {
+  const key = `${cacheKey}:${team}`
+  if (!bakedCache.has(key)) bakedCache.set(key, bake(build, team, lift))
+  const { root, parts } = bakedCache.get(key)
+  const mesh = new THREE.Mesh(root.geometry.clone(), root.material.clone())
+  for (const p of parts) mesh.add(new THREE.Mesh(p.geometry, p.material))
+  mesh.position.y = lift
+  return mesh
 }

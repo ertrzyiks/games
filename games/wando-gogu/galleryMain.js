@@ -1,27 +1,20 @@
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { TEAM } from './src/config.js'
-import { createCreepMesh, createPlayerShipMesh, createTowerMesh, createBaseMesh } from './src/visuals.js'
+import * as classic from './src/models/classic.js'
 import { triangleCount } from './src/models/common.js'
 import * as armor from './src/models/armor.js'
 import * as sleek from './src/models/sleek.js'
 import * as drone from './src/models/drone.js'
 
-// Dev-only preview page for prototype unit models (see src/models/). Not
+// Dev-only preview page for unit model families (see src/models/). Not
 // part of the game build — like editor.html, it's only served by the dev
-// server. "Current" wraps the meshes the game actually uses today
-// (visuals.js), so the before/after comparison stays honest as either side
-// changes.
+// server. "Classic" is the original primitive look (the BEFORE column);
+// the family visuals.js's THEME points at is tagged IN GAME.
 
-const CURRENT = {
-  id: 'current',
-  name: 'Current',
-  blurb: 'What the game ships today — primitive boxes/cylinders.',
-  creep: createCreepMesh,
-  fighter: createPlayerShipMesh,
-  tower: createTowerMesh,
-  base: createBaseMesh,
-}
+// Keep in sync with visuals.js's THEME.
+const IN_GAME = armor
+const CURRENT = classic
 const FAMILIES = [CURRENT, armor, sleek, drone]
 
 const UNIT_TYPES = [
@@ -88,12 +81,12 @@ for (const type of UNIT_TYPES) {
   row.className = 'row'
   for (const f of FAMILIES) {
     const card = document.createElement('div')
-    card.className = 'card' + (f === CURRENT ? ' before' : '')
+    card.className = 'card' + (f === CURRENT ? ' before' : f === IN_GAME ? ' in-game' : '')
     card.dataset.family = f.id
     card.dataset.type = type.key
     card.innerHTML = '<div class="title"><span></span><span class="tag"></span></div><div class="view"></div><div class="meta"></div>'
     card.querySelector('.title span').textContent = f.name
-    card.querySelector('.tag').textContent = f === CURRENT ? 'BEFORE' : 'PROTOTYPE'
+    card.querySelector('.tag').textContent = f === CURRENT ? 'BEFORE' : f === IN_GAME ? 'IN GAME' : 'PROTOTYPE'
     row.appendChild(card)
   }
   section.appendChild(row)
