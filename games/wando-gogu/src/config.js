@@ -106,8 +106,10 @@ export const FIRE_RAY_SPREAD = 0.05
 // Wando is flying a starfighter, not melee-ing on foot — override the
 // Vanguard role's melee range with laser-cannon range so manual fire is both
 // usable while constantly moving forward and visibly a projectile (see
-// effects.js: ranged vs. melee attack visuals key off attackRange).
-export const WANDO_ATTACK_RANGE = 36
+// effects.js: ranged vs. melee attack visuals key off attackRange). Covers
+// both the gun and the rocket (ai.js's manualAttack/fireRocket). Doubled
+// 36 -> 72 so enemies can be engaged from much further out.
+export const WANDO_ATTACK_RANGE = 72
 // Machine-gun fire rate — overrides the Vanguard role's slow melee cadence.
 export const WANDO_ATTACK_INTERVAL_MS = 150
 // A dedicated twin parallel stream instead of a single shot — see ai.js's
