@@ -26,6 +26,7 @@ import {
   MAX_LEVEL,
   xpForLevel,
   MODULE_CATALOG,
+  SCANNER_RANGE,
 } from './config.js'
 
 const container = document.getElementById('game-container')
@@ -242,6 +243,46 @@ pickShip(container, SHIP_CHOICES, TEAM.ALLY).then((family) => {
   shipChosen = true
 })
 
+// Threat Scanner: project every living enemy within SCANNER_RANGE into
+// screen space and size its [ ] bracket from the unit's bounding sphere
+// (cached per unit — meshes never change shape) at its view depth.
+const _scanBox = new THREE.Box3()
+const _scanSphere = new THREE.Sphere()
+const _scanCamDir = new THREE.Vector3()
+const _scanProj = new THREE.Vector3()
+const _scanToUnit = new THREE.Vector3()
+const SCANNER_COLOR = { hero: '#ff9a2e', base: '#ff3b6b' }
+function computeScannerMarks() {
+  if (!wando.alive || !wando.hasScanner) return []
+  const w = window.innerWidth
+  const h = window.innerHeight
+  const focalPx = h / 2 / Math.tan((camera.fov * Math.PI) / 360)
+  camera.getWorldDirection(_scanCamDir)
+  const marks = []
+  for (const unit of world.allAlive()) {
+    if (unit.team !== TEAM.ENEMY) continue
+    const pos = unit.mesh.position
+    if (pos.distanceTo(wando.mesh.position) > SCANNER_RANGE) continue
+    const depth = _scanToUnit.subVectors(pos, camera.position).dot(_scanCamDir)
+    if (depth <= camera.near) continue // behind the camera
+    _scanProj.copy(pos).project(camera)
+    if (Math.abs(_scanProj.x) > 1.1 || Math.abs(_scanProj.y) > 1.1) continue
+    if (unit._scanRadius === undefined) {
+      _scanBox.setFromObject(unit.mesh).getBoundingSphere(_scanSphere)
+      unit._scanRadius = _scanSphere.radius || 1
+    }
+    const size = Math.max(18, Math.min(h * 0.6, (2.2 * unit._scanRadius * focalPx) / depth))
+    marks.push({
+      x: (_scanProj.x * 0.5 + 0.5) * w,
+      y: (-_scanProj.y * 0.5 + 0.5) * h,
+      size,
+      color: SCANNER_COLOR[unit.kind] ?? '#ff4a4a',
+      label: unit.kind === 'hero' ? `${unit.isAce ? 'ACE ' : ''}${Math.round(pos.distanceTo(wando.mesh.position))}m` : '',
+    })
+  }
+  return marks
+}
+
 function animate() {
   requestAnimationFrame(animate)
   const dt = Math.min(clock.getDelta(), 0.1)
@@ -360,6 +401,8 @@ function animate() {
   hud.setRespawnCountdown(
     crash?.phase === 'grounded' ? Math.ceil((RESPAWN_MS - (now - crash.countdownStart)) / 1000) : null
   )
+
+  hud.setScannerMarks(crash ? [] : computeScannerMarks())
 
   updateHealthBars([...world.towers, ...world.creeps, ...world.heroes.filter((h) => !h.isPlayer)], camera)
 

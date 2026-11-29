@@ -24,6 +24,31 @@ export function createHud(container) {
     '<div style="position:absolute;top:50%;right:0;height:2px;width:8px;background:#fff;transform:translateY(-50%);box-shadow:0 0 2px #000"></div>'
   root.appendChild(crosshair)
 
+  // Threat Scanner brackets — a [ ] pair around every enemy in range while
+  // the Threat Scanner module is equipped (main.js projects positions into
+  // screen space and calls setScannerMarks every frame). Elements are
+  // pooled and only shown/hidden/moved, never rebuilt per frame.
+  const scannerLayer = document.createElement('div')
+  scannerLayer.style.cssText = 'position:absolute;inset:0;overflow:hidden;pointer-events:none'
+  root.appendChild(scannerLayer)
+  const scannerPool = []
+  const SCANNER_ARM = 'position:absolute;top:0;bottom:0;width:30%;border:2px solid currentColor;'
+  function getScannerMark(i) {
+    if (!scannerPool[i]) {
+      const el = document.createElement('div')
+      el.style.cssText = 'position:absolute;left:0;top:0;display:none;filter:drop-shadow(0 0 1.5px #000)'
+      el.innerHTML =
+        `<div style="${SCANNER_ARM}left:0;border-right:none"></div>` +
+        `<div style="${SCANNER_ARM}right:0;border-left:none"></div>` +
+        '<div data-label style="position:absolute;left:50%;top:100%;transform:translateX(-50%);' +
+        'margin-top:2px;font-size:10px;font-weight:bold;white-space:nowrap"></div>'
+      el._label = el.querySelector('[data-label]')
+      scannerLayer.appendChild(el)
+      scannerPool[i] = el
+    }
+    return scannerPool[i]
+  }
+
   // "Under fire" edge warning — an inset box-shadow glows red around the
   // screen's border only (not a full-screen tint) while a tower's
   // telegraph (see ai.js's towerStep) is locked onto Wando specifically.
@@ -332,7 +357,8 @@ export function createHud(container) {
     const info = document.createElement('div')
     info.innerHTML =
       `<div style="font-weight:bold;font-size:13px">${mod.name}</div>` +
-      `<div style="font-size:11px;color:#9aa4b2">${SLOT_LABEL[mod.slot]} · ${mod.cost}g</div>`
+      `<div style="font-size:11px;color:#9aa4b2">${SLOT_LABEL[mod.slot]} · ${mod.cost}g</div>` +
+      (mod.desc ? `<div style="font-size:11px;color:#cfd8e3">${mod.desc}</div>` : '')
     const buyBtn = document.createElement('button')
     buyBtn.textContent = 'Buy'
     buyBtn.style.cssText =
@@ -627,6 +653,22 @@ export function createHud(container) {
     },
     setTargetedWarning(isTargeted) {
       targetedWarning.style.opacity = isTargeted ? '1' : '0'
+    },
+    // marks: [{ x, y, size, color, label }] in CSS px — x/y is the center,
+    // size the bracket's full height. Pass [] to clear.
+    setScannerMarks(marks) {
+      for (let i = 0; i < marks.length; i++) {
+        const { x, y, size, color, label } = marks[i]
+        const el = getScannerMark(i)
+        const w = size * 0.85
+        el.style.display = 'block'
+        el.style.width = `${w}px`
+        el.style.height = `${size}px`
+        el.style.transform = `translate(${x - w / 2}px,${y - size / 2}px)`
+        el.style.color = color
+        el._label.textContent = label || ''
+      }
+      for (let i = marks.length; i < scannerPool.length; i++) scannerPool[i].style.display = 'none'
     },
     setGold(amount) {
       goldText.textContent = `\u{1F4B0} ${amount}`

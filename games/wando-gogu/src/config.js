@@ -251,7 +251,19 @@ export const MODULE_CATALOG = [
   { id: 'utility_cooldown', name: 'Cooldown Coil', slot: MODULE_SLOT.UTILITY, cost: 200, cooldownReduction: 0.2 },
   { id: 'utility_hullpatch', name: 'Hull Patch Kit', slot: MODULE_SLOT.UTILITY, cost: 200, bonusMaxHp: 40 },
   { id: 'utility_scanner', name: 'Salvage Scanner', slot: MODULE_SLOT.UTILITY, cost: 200, goldGainBonus: 0.25 },
+  {
+    id: 'utility_threat_scanner',
+    name: 'Threat Scanner',
+    slot: MODULE_SLOT.UTILITY,
+    cost: 250,
+    enemyScanner: true,
+    desc: 'Marks enemies on screen with [ ]',
+  },
 ]
+
+// Threat Scanner — enemies within this distance of Wando get a [ ] bracket
+// drawn around them on screen (main.js projects them, hud.js draws them).
+export const SCANNER_RANGE = 140
 
 // How close to her own base the player needs to be for the shop to open.
 export const SHOP_RADIUS = 22

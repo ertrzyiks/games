@@ -72,6 +72,7 @@ export class Hero extends Unit {
       this.baseMaxHp = stats.hp
       this.cooldownReduction = 0
       this.goldGainBonus = 0
+      this.hasScanner = false
     } else {
       // Wando already has a dedicated HP bar in the HUD.
       attachHealthBar(this, 1.6)
@@ -149,6 +150,7 @@ export class Hero extends Unit {
     let bonusMaxHp = 0
     let cooldownReduction = 0
     let goldGainBonus = 0
+    let hasScanner = false
 
     const modules = [
       equippedModules.cannon,
@@ -164,6 +166,7 @@ export class Hero extends Unit {
       bonusMaxHp += mod.bonusMaxHp || 0
       cooldownReduction += mod.cooldownReduction || 0
       goldGainBonus += mod.goldGainBonus || 0
+      if (mod.enemyScanner) hasScanner = true
     }
 
     this.damage = attack
@@ -171,6 +174,7 @@ export class Hero extends Unit {
     this.speed = speed
     this.cooldownReduction = Math.min(0.75, cooldownReduction)
     this.goldGainBonus = goldGainBonus
+    this.hasScanner = hasScanner
 
     const newMaxHp = this.baseMaxHp + bonusMaxHp
     this.hp += newMaxHp - this.maxHp // grow/shrink current HP by the same delta
