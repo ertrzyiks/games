@@ -4,7 +4,7 @@ import { createTowerMesh } from '../visuals.js'
 import { attachHealthBar } from '../healthbar.js'
 
 export class Tower extends Unit {
-  constructor(team, x, z) {
+  constructor(team, x, z, { guardedBy } = {}) {
     const mesh = createTowerMesh(team)
     mesh.position.x = x
     mesh.position.z = z
@@ -18,5 +18,10 @@ export class Tower extends Unit {
       mesh,
     })
     attachHealthBar(this, 3.8)
+    // The tower in front of this one (same lane, nearer the enemy) — while
+    // it's alive, this one takes much less damage (see Unit.takeDamage,
+    // config.js's TOWER_PROTECTED_DAMAGE_REDUCTION). null for the front-
+    // most tower in a lane, which nothing guards.
+    this.guardedBy = guardedBy || null
   }
 }

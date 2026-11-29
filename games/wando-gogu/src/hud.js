@@ -2,9 +2,74 @@
 // bottom-corner pattern as the shooter's Gogu button), and the match-over
 // overlay. See .scratch/wando-gogu-arts/issues/04-towers-base.md and
 // 06-controls-camera.md.
-import { MODULE_CATALOG, TEAM } from './config.js'
+import { MODULE_CATALOG, TEAM, ABILITY_IDS, ABILITY_MAX_TIER } from './config.js'
+import { BLOCK_CATALOG } from './aiTrees/blockLibrary.js'
 
-const SLOT_LABEL = { cannon: 'Cannon', armor: 'Armor', engine: 'Engine', utility: 'Utility' }
+const SLOT_LABEL = { cannon: 'Cannon', armor: 'Armor', engine: 'Engine', utility: 'Utility', consumable: 'Consumable' }
+// Shared between the player-stats panel (below the HP gauge) and the shop
+// module rows, so a module's bonus always reads with the exact same icon
+// as the stat it's boosting.
+const STAT_ICON = { attack: '⚔️', defense: '🛡️', fireRate: '🔥', speed: '💨', stamina: '❤️' }
+// Which MODULE_CATALOG field feeds which stat icon, and how to format that
+// field's raw value as a "+bonus" string — a fraction renders as a
+// percentage (defense, fireRateReduction), everything else as a flat
+// number. Order here is also the player-stats panel's row order.
+const STAT_FIELD = [
+  { stat: 'attack', field: 'attack', format: (v) => `+${v}` },
+  { stat: 'defense', field: 'defense', format: (v) => `+${Math.round(v * 100)}%` },
+  { stat: 'fireRate', field: 'fireRateReduction', format: (v) => `+${Math.round(v * 100)}%` },
+  { stat: 'speed', field: 'speed', format: (v) => `+${v}` },
+  { stat: 'stamina', field: 'bonusMaxHp', format: (v) => `+${v}` },
+]
+// How each player-stats panel value is rounded for display (to a number —
+// base and bonus are both formatted this way, so "base + bonus" adds up
+// exactly to what's shown) plus its unit suffix.
+const STAT_DISPLAY = {
+  attack: { format: (v) => Math.round(v), unit: '' },
+  defense: { format: (v) => Math.round(v * 100), unit: '%' },
+  fireRate: { format: (v) => Math.round(v * 10) / 10, unit: '/s' },
+  speed: { format: (v) => Math.round(v * 10) / 10, unit: '' },
+  stamina: { format: (v) => Math.round(v), unit: '' },
+}
+// A module's own bonus badges — e.g. a Plated Hull (defense: 0.08) reads
+// as "🛡️ +8%". Modules with no field in STAT_FIELD (Cooldown Coil, Salvage
+// Scanner) get none, since cooldown/gold-gain aren't among the 5 tracked
+// player stats.
+function moduleStatBadges(mod) {
+  const badges = STAT_FIELD.filter((s) => mod[s.field]).map((s) => `${STAT_ICON[s.stat]} ${s.format(mod[s.field])}`)
+  if (mod.xp) badges.push(`✨ +${mod.xp} XP`) // consumables like the Tome of Experience
+  return badges.join('  ')
+}
+const STAT_LABEL = { attack: 'Attack', defense: 'Defense', fireRate: 'Fire Rate', speed: 'Speed', stamina: 'Stamina' }
+// Shop tabs: "All" plus one per tracked stat, plus "Other" for modules
+// that boost something outside those 5 (Cooldown Coil's cooldownReduction,
+// Salvage Scanner's goldGainBonus, the Tome of Experience's xp). Abilities
+// get their own always-visible header instead of a tab — see
+// abilitiesHeader.
+const SHOP_TABS = [
+  { id: 'all', label: 'All' },
+  ...STAT_FIELD.map(({ stat }) => ({ id: stat, label: `${STAT_ICON[stat]} ${STAT_LABEL[stat]}` })),
+  { id: 'other', label: '✨ Other' },
+]
+// Display metadata for the 3 special attacks (config.js's ABILITY_IDS) —
+// purely cosmetic, matched to each action button's own icon/color so the
+// Abilities tab and the bottom-right buttons read as the same thing.
+const ABILITY_INFO = {
+  rocket: { icon: '🚀', color: '#ffa03c', name: 'Rocket', desc: 'A heavy single shot that explodes in a radius.' },
+  turbo: { icon: '⚡', color: '#7cffb2', name: 'Turbo', desc: 'Temporary speed boost.' },
+  shield: { icon: '🛡', color: '#cfd8ff', name: 'Shield', desc: 'Halves incoming damage for a few seconds.' },
+}
+// Which tab(s) (besides "all", added separately) a module belongs to —
+// every stat it boosts, or "other" if it boosts none of the 5 tracked
+// ones. A module can land in more than one stat tab if it ever boosts
+// several at once (none currently do).
+function moduleCategories(mod) {
+  const stats = STAT_FIELD.filter((s) => mod[s.field]).map((s) => s.stat)
+  return stats.length ? stats : ['other']
+}
+const DEBUG_BLOCKS_BY_ID = Object.fromEntries(BLOCK_CATALOG.map((b) => [b.id, b]))
+const DEBUG_STATUS_COLOR = { success: '#3ddc73', failure: '#ff5a5a' }
+const DEBUG_NOT_RUN_COLOR = '#4a5468'
 
 export function createHud(container) {
   const root = document.createElement('div')
@@ -24,8 +89,8 @@ export function createHud(container) {
     '<div style="position:absolute;top:50%;right:0;height:2px;width:8px;background:#fff;transform:translateY(-50%);box-shadow:0 0 2px #000"></div>'
   root.appendChild(crosshair)
 
-  // Threat Scanner brackets — a [ ] pair around every enemy in range while
-  // the Threat Scanner module is equipped (main.js projects positions into
+  // Threat Scanner brackets — a [ ] pair around every enemy hero in range,
+  // a default feature of every aircraft (main.js projects positions into
   // screen space and calls setScannerMarks every frame). Elements are
   // pooled and only shown/hidden/moved, never rebuilt per frame.
   const scannerLayer = document.createElement('div')
@@ -58,11 +123,11 @@ export function createHud(container) {
     'box-shadow:inset 0 0 70px 18px rgba(255,20,20,0.85)'
   root.appendChild(targetedWarning)
 
-  // Battle-state strip: both bases and all four towers laid out like an
-  // unrolled lane — [ally base][ally tower near-base][ally tower near-mid]
-  // -- [enemy tower near-mid][enemy tower near-base][enemy base] — as one
-  // compact unit centered on screen (not stretched edge-to-edge), with a
-  // thin divider line marking the lane's midpoint between the two groups.
+  // Battle-state strip: both bases and all twelve towers — [ally base]
+  // [ally towers: 3 lane columns] -- [enemy towers: 3 lane columns]
+  // [enemy base] — as one compact unit centered on screen (not stretched
+  // edge-to-edge), with a thin divider line marking the map's midpoint
+  // between the two groups.
   const topStrip = document.createElement('div')
   topStrip.style.cssText =
     'position:absolute;top:10px;left:50%;transform:translateX(-50%);display:flex;align-items:center;' +
@@ -92,10 +157,10 @@ export function createHud(container) {
     return { el: track, fill }
   }
 
-  function makeTowerIcon(color) {
+  function makeTowerIcon(color, width = 18, height = 30) {
     const track = document.createElement('div')
     track.style.cssText =
-      'position:relative;width:18px;height:30px;background:rgba(0,0,0,0.4);border-radius:4px;' +
+      `position:relative;width:${width}px;height:${height}px;background:rgba(0,0,0,0.4);border-radius:3px;` +
       'overflow:hidden;flex:none'
     const fill = document.createElement('div')
     fill.style.cssText = `position:absolute;left:0;right:0;bottom:0;background:${color};height:100%;` +
@@ -104,18 +169,35 @@ export function createHud(container) {
     return { el: track, fill, color }
   }
 
-  const allyBase = makeBaseBar('#3a7bd5')
-  const allyTowerNearBase = makeTowerIcon('#3a7bd5')
-  const allyTowerNearMid = makeTowerIcon('#3a7bd5')
-  allyGroup.appendChild(allyBase.el)
-  allyGroup.appendChild(allyTowerNearBase.el)
-  allyGroup.appendChild(allyTowerNearMid.el)
+  // Three lanes, two towers each per side: one small column per lane
+  // (left to right as on screen), front-line tower (nearer the map's middle)
+  // on top, the one nearer the base below. Same total footprint as the old
+  // two full-height icons, so the strip still fits a phone's width.
+  const LANE_COUNT = 3
+  function makeLaneTowerGroup(color) {
+    const el = document.createElement('div')
+    el.style.cssText = 'display:flex;gap:3px'
+    const lanes = []
+    for (let i = 0; i < LANE_COUNT; i++) {
+      const col = document.createElement('div')
+      col.style.cssText = 'display:flex;flex-direction:column;gap:2px'
+      const nearMid = makeTowerIcon(color, 11, 14)
+      const nearBase = makeTowerIcon(color, 11, 14)
+      col.append(nearMid.el, nearBase.el)
+      el.appendChild(col)
+      lanes.push({ nearBase, nearMid })
+    }
+    return { el, lanes }
+  }
 
-  const enemyTowerNearMid = makeTowerIcon('#d5473a')
-  const enemyTowerNearBase = makeTowerIcon('#d5473a')
+  const allyBase = makeBaseBar('#3a7bd5')
+  const allyTowers = makeLaneTowerGroup('#3a7bd5')
+  allyGroup.appendChild(allyBase.el)
+  allyGroup.appendChild(allyTowers.el)
+
+  const enemyTowers = makeLaneTowerGroup('#d5473a')
   const enemyBase = makeBaseBar('#d5473a')
-  enemyGroup.appendChild(enemyTowerNearMid.el)
-  enemyGroup.appendChild(enemyTowerNearBase.el)
+  enemyGroup.appendChild(enemyTowers.el)
   enemyGroup.appendChild(enemyBase.el)
 
   function setTowerIcon(icon, frac) {
@@ -123,9 +205,15 @@ export function createHud(container) {
     icon.fill.style.background = frac > 0 ? icon.color : '#2a2a2a'
   }
 
-  // Wando's own HP — just a thick red donut slice (half ring, flat edge
-  // down) that drains from its right end toward the left as she loses HP,
-  // over a faint red track showing what's missing.
+  // Wando's own HP — a thick red donut slice (half ring, flat edge down)
+  // that drains from its right end toward the left as she loses HP, over a
+  // faint red track showing what's missing. Bonus max HP from purchased
+  // modules (Hero.recomputeStats's bonusMaxHp, on top of baseMaxHp) gets
+  // its own purple segment at the ring's right end — the part of the arc
+  // beyond her base max HP — instead of just blending into the same red,
+  // so a module's HP bonus is visible at a glance. Since the ring always
+  // drains right-to-left, that purple segment (and any remaining purple
+  // fill) is naturally always the first thing to go.
   // The number inside is her absolute remaining HP points.
   const hpGaugeWrap = document.createElement('div')
   // Bottom-left corner, above the bottom-center action row's height
@@ -135,18 +223,94 @@ export function createHud(container) {
   hpGaugeWrap.style.cssText =
     'position:absolute;left:10px;bottom:96px;width:128px;height:80px;' +
     'filter:drop-shadow(0 0 4px rgba(0,0,0,0.8))'
+  // All four arcs share the same `d`/pathLength=100 path and differ only in
+  // stroke-dasharray/-dashoffset, which carve out which [a,b) sub-segment
+  // of that 0-100 range each one draws (see setWandoHp) — cheaper than
+  // recomputing actual arc geometry for the red/purple split every frame.
   hpGaugeWrap.innerHTML =
     '<svg viewBox="0 0 160 100" width="128" height="80">' +
-    '<path d="M18,84 A62,62 0 0 1 142,84" fill="none" stroke="rgba(255,59,59,0.22)" stroke-width="16"/>' +
-    // pathLength=100 so the dash offset is simply (100 - HP%).
+    '<defs>' +
+    // Diagonal "[//////]" hazard-stripe pattern — a 6x6 tile rotated 45
+    // degrees so the two solid-vs-transparent halves read as diagonal
+    // slashes once tiled. Used only by the shield overlay below.
+    '<pattern id="hp-shield-stripes" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">' +
+    '<rect width="6" height="6" fill="transparent"/>' +
+    '<rect width="3" height="6" fill="rgba(255,255,255,0.65)"/>' +
+    '</pattern>' +
+    '</defs>' +
+    '<path class="hp-track-base" d="M18,84 A62,62 0 0 1 142,84" pathLength="100" fill="none" ' +
+    'stroke="rgba(255,59,59,0.22)" stroke-width="16"/>' +
+    '<path class="hp-track-bonus" d="M18,84 A62,62 0 0 1 142,84" pathLength="100" fill="none" ' +
+    'stroke="rgba(155,107,255,0.28)" stroke-width="16"/>' +
     '<path class="hp-gauge-fill" d="M18,84 A62,62 0 0 1 142,84" pathLength="100" fill="none" ' +
-    'stroke="#ff3b3b" stroke-width="16" stroke-dasharray="100" stroke-dashoffset="0"/>' +
+    'stroke="#ff3b3b" stroke-width="16"/>' +
+    '<path class="hp-gauge-fill-bonus" d="M18,84 A62,62 0 0 1 142,84" pathLength="100" fill="none" ' +
+    'stroke="#9b6bff" stroke-width="16"/>' +
+    // Shield-active overlay: a white semi-transparent diagonal-stripe band
+    // drawn right over the whole ring (not segmented by HP/zone — it's
+    // indicating the buff's on, not an HP amount), faded in/out by
+    // setShieldActive via opacity rather than toggling display, so it
+    // transitions instead of popping.
+    '<path class="hp-shield-overlay" d="M18,84 A62,62 0 0 1 142,84" fill="none" ' +
+    'stroke="url(#hp-shield-stripes)" stroke-width="20" style="opacity:0;transition:opacity 200ms"/>' +
     '<text class="hp-gauge-number" x="80" y="74" text-anchor="middle" font-size="26" font-weight="bold" ' +
     'fill="#fff" style="text-shadow:0 0 3px #000">0</text>' +
     '</svg>'
   root.appendChild(hpGaugeWrap)
+  const hpTrackBase = hpGaugeWrap.querySelector('.hp-track-base')
+  const hpTrackBonus = hpGaugeWrap.querySelector('.hp-track-bonus')
+  const hpShieldOverlay = hpGaugeWrap.querySelector('.hp-shield-overlay')
   const hpFill = hpGaugeWrap.querySelector('.hp-gauge-fill')
+  const hpFillBonus = hpGaugeWrap.querySelector('.hp-gauge-fill-bonus')
   const hpNumber = hpGaugeWrap.querySelector('.hp-gauge-number')
+
+  // Sets `el`'s dasharray/dashoffset so it draws only the [a,b) sub-segment
+  // of its pathLength=100 path (see the comment above) — clamps a trivially
+  // empty segment (a >= b) to a zero-length dash so it just draws nothing
+  // rather than needing a separate visibility branch.
+  function setArcSegment(el, a, b) {
+    const len = Math.max(0, Math.min(100, b) - Math.max(0, a))
+    el.setAttribute('stroke-dasharray', `${len} ${100 - len}`)
+    el.setAttribute('stroke-dashoffset', String(100 - Math.max(0, a)))
+  }
+
+  // Player stats — attack/defense/fire rate/speed/stamina (max HP), one
+  // icon+value row each, directly below the HP gauge. Kept narrow (70px,
+  // not the gauge's own 128px) and anchored to the same left edge so it
+  // fits in the gap between the gauge's bottom (96px) and the bottom
+  // action row's top (20+70=90px) without reaching that row's left edge
+  // (centered, so it starts around x=80 on a 390px-wide phone) at this
+  // same height.
+  const playerStatsWrap = document.createElement('div')
+  playerStatsWrap.style.cssText =
+    // 2 columns (stamina/speed end up alone in a 3rd row) rather than one
+    // tall stack of 5 — shorter, so it still clears the bottom action row
+    // at this height even though "base + bonus" rows (e.g. "220 + 40")
+    // make each cell wider.
+    'position:absolute;left:10px;bottom:20px;display:grid;grid-template-columns:repeat(2, auto);' +
+    'gap:2px 6px;white-space:nowrap;' +
+    'filter:drop-shadow(0 0 3px rgba(0,0,0,0.9))'
+  playerStatsWrap.innerHTML = STAT_FIELD.map(
+    ({ stat }) =>
+      `<div style="display:flex;align-items:center;gap:4px;background:rgba(10,15,23,0.55);` +
+      `border-radius:4px;padding:1px 5px;font-size:11px;font-weight:bold;color:#fff">` +
+      `<span>${STAT_ICON[stat]}</span><span class="stat-val" data-stat="${stat}">0</span></div>`
+  ).join('')
+  root.appendChild(playerStatsWrap)
+  // "base + bonus" rows make the panel ~90px wide, which on a narrow
+  // portrait phone runs under the bottom-center action row (it starts
+  // around x=80 on a 390px screen). There's spare height there instead, so
+  // narrow screens stack the panel just above the HP gauge (whose top is
+  // bottom:96+80=176px); wider ones keep it in the corner below the gauge.
+  const narrowScreen = window.matchMedia('(max-width: 480px)')
+  const placeStatsPanel = () => {
+    playerStatsWrap.style.bottom = narrowScreen.matches ? '182px' : '20px'
+  }
+  placeStatsPanel()
+  narrowScreen.addEventListener('change', placeStatsPanel)
+  const statValueEls = Object.fromEntries(
+    STAT_FIELD.map(({ stat }) => [stat, playerStatsWrap.querySelector(`[data-stat="${stat}"]`)])
+  )
 
   // Gold — a placeholder economy for a later shop, see
   // .scratch/wando-gogu-arts/issues/04-towers-base.md.
@@ -166,6 +330,8 @@ export function createHud(container) {
   // .scratch/wando-gogu-arts/issues/09-ai-decision-trees.md. Vite replaces
   // import.meta.env.DEV with a literal `false` in the production build, so
   // this branch is dead code there and the link never ships to players.
+  let debugButton = null
+  let debugPanel = null
   if (import.meta.env.DEV) {
     const editorLink = document.createElement('a')
     editorLink.textContent = '✎ AI Editor'
@@ -176,6 +342,26 @@ export function createHud(container) {
       'position:absolute;top:52px;right:10px;font-size:11px;color:#9b6bff;' +
       'text-shadow:0 0 3px #000;pointer-events:auto;text-decoration:underline'
     root.appendChild(editorLink)
+
+    // Dev-only AI debug mode (main.js) — spectate instead of playing, click
+    // any unit to watch its decision tree's node-by-node pass/fail live.
+    // Same DEV-only gating/reasoning as the editor link above.
+    debugButton = document.createElement('button')
+    debugButton.textContent = '🔍 AI Debug'
+    debugButton.style.cssText =
+      'position:absolute;top:70px;right:10px;font-size:11px;color:#9b6bff;background:none;' +
+      'border:1px solid #9b6bff;border-radius:4px;padding:2px 6px;pointer-events:auto;cursor:pointer'
+    root.appendChild(debugButton)
+
+    debugPanel = document.createElement('div')
+    // z-index pinned above every other HUD layer (nothing else in this file
+    // sets one, so default DOM-order stacking would otherwise put later-
+    // appended elements like the match-over overlay in front of this).
+    debugPanel.style.cssText =
+      'position:absolute;top:10px;left:10px;z-index:1000;max-width:340px;max-height:80vh;overflow-y:auto;' +
+      'background:rgba(10,15,23,0.92);border:1px solid #3a4356;border-radius:8px;padding:10px;' +
+      'font-size:11px;line-height:1.5;color:#e8ecf1;display:none;pointer-events:auto'
+    root.appendChild(debugPanel)
   }
 
   // Respawn countdown — shown only while Wando's crash sequence is grounded.
@@ -252,6 +438,14 @@ export function createHud(container) {
       'text-align:center;box-shadow:0 0 2px #000'
     btn.appendChild(label)
 
+    // Tier pips (●●○ = tier 2 of 3) — see setTier, driven by the shop's
+    // Abilities tab (world.abilityTiers).
+    const tierPips = document.createElement('span')
+    tierPips.style.cssText =
+      `position:absolute;bottom:-7px;left:50%;transform:translateX(-50%);font-size:9px;` +
+      `letter-spacing:1px;color:${borderColor};text-shadow:0 0 2px #000;white-space:nowrap`
+    btn.appendChild(tierPips)
+
     specialActionsRow.appendChild(btn)
 
     return {
@@ -262,18 +456,17 @@ export function createHud(container) {
         iconEl.style.filter = frac > 0 ? 'grayscale(1) brightness(0.65)' : 'none'
         iconEl.style.opacity = frac > 0 ? '0.6' : '1'
       },
-      // A special attack not yet unlocked (see config.js's ROCKET_UNLOCK_LEVEL/
-      // TURBO_UNLOCK_LEVEL) reads as permanently "on cooldown" (dimmed), with
-      // the key badge replaced by the level it unlocks at.
-      setLocked(locked, unlockLevel) {
-        if (locked) {
-          mask.style.background = 'rgba(0,0,0,0.78)'
-          iconEl.style.filter = 'grayscale(1) brightness(0.5)'
-          iconEl.style.opacity = '0.5'
-          label.textContent = `Lv${unlockLevel}`
-        } else {
-          label.textContent = keyLabel
-        }
+      // A special attack still at tier 0 (see config.js's ABILITY_IDS/
+      // World.abilityTiers) reads as permanently "on cooldown" (dimmed),
+      // with the key badge replaced by a lock icon.
+      setLocked(locked) {
+        mask.style.background = locked ? 'rgba(0,0,0,0.78)' : mask.style.background
+        iconEl.style.filter = locked ? 'grayscale(1) brightness(0.5)' : iconEl.style.filter
+        iconEl.style.opacity = locked ? '0.5' : iconEl.style.opacity
+        label.textContent = locked ? '🔒' : keyLabel
+      },
+      setTier(tier, maxTier) {
+        tierPips.textContent = '●'.repeat(tier) + '○'.repeat(Math.max(0, maxTier - tier))
       },
     }
   }
@@ -292,6 +485,15 @@ export function createHud(container) {
     icon: '⚡',
     borderColor: '#7cffb2',
     keyLabel: '2',
+  })
+
+  // Shield — the third special action: a temporary damage-reduction buff
+  // (see ai.js's activateShield). Key '3' only (no letter mirror like
+  // turbo's 't') — main.js explains why in its keydown handler.
+  const shield = makeActionButton({
+    icon: '🛡',
+    borderColor: '#cfd8ff',
+    keyLabel: '3',
   })
 
   // Level/XP — a small badge just above the fire/rocket buttons in the
@@ -321,20 +523,31 @@ export function createHud(container) {
   root.appendChild(shopButton)
 
   const shopPanel = document.createElement('div')
+  // z-index above every other HUD layer (including debugPanel's 1000) —
+  // several elements (hitMarker, gyroWrap, logWrap, the match-over
+  // overlay, …) are appended to `root` *after* this one, which in default
+  // DOM-order stacking would otherwise render them on top of the
+  // fullscreen shop modal instead of being hidden underneath it.
   shopPanel.style.cssText =
-    'position:absolute;inset:0;display:none;align-items:center;justify-content:center;' +
-    'background:rgba(0,0,0,0.75);pointer-events:auto;padding:16px'
+    'position:absolute;inset:0;z-index:2000;display:none;align-items:center;justify-content:center;' +
+    'background:rgba(0,0,0,0.75);pointer-events:auto;padding:0'
   root.appendChild(shopPanel)
 
+  // Fullscreen modal, not a small centered card — a fixed-height (not just
+  // max-height) flex column, so the close button below can be pinned
+  // outside the scrollable columns instead of scrolling away with a long
+  // module list. shopHeader/abilitiesHeader stay flex:none up top; the
+  // shopBody row below splits into the catalog (left) and loadout (right),
+  // each scrolling independently.
   const shopCard = document.createElement('div')
   shopCard.style.cssText =
-    'background:#1a2230;border:2px solid #cfd8e3;border-radius:12px;padding:16px;' +
-    'max-width:380px;width:100%;max-height:85vh;overflow-y:auto'
+    'background:#1a2230;width:100vw;height:100vh;padding:16px;box-sizing:border-box;' +
+    'display:flex;flex-direction:column'
   shopPanel.appendChild(shopCard)
 
   const shopHeader = document.createElement('div')
   shopHeader.style.cssText =
-    'display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-size:18px'
+    'flex:none;display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-size:18px'
   const shopTitle = document.createElement('span')
   shopTitle.textContent = 'Shop'
   shopTitle.style.fontWeight = 'bold'
@@ -344,9 +557,131 @@ export function createHud(container) {
   shopHeader.appendChild(shopGoldText)
   shopCard.appendChild(shopHeader)
 
+  // Abilities header — always visible (not a tab you have to click into)
+  // since there are only 3 of them; shows the skill-point spend UI
+  // (world.abilityPoints/abilityTiers) as a compact row of mini-cards.
+  const abilitiesHeader = document.createElement('div')
+  abilitiesHeader.style.cssText =
+    'flex:none;display:flex;gap:10px;margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid #3a4356;' +
+    'overflow-x:auto'
+  const abilityPointsText = document.createElement('div')
+  abilityPointsText.style.cssText =
+    'flex:none;align-self:center;font-weight:bold;font-size:14px;color:#ffcc33;white-space:nowrap'
+  abilitiesHeader.appendChild(abilityPointsText)
+  const abilityRows = {}
+  for (const id of ABILITY_IDS) {
+    const info = ABILITY_INFO[id]
+    const row = document.createElement('div')
+    row.style.cssText =
+      'flex:1;min-width:230px;display:flex;align-items:center;gap:10px;' +
+      `background:rgba(255,255,255,0.06);border-radius:8px;padding:8px 10px;border-left:3px solid ${info.color}`
+
+    // Mirrors the HUD's own action-button circle (makeActionButton below —
+    // same size proportions, border color and tier-pip placement) so an
+    // ability reads as the same thing here as on the bottom-right buttons,
+    // just not clickable-to-fire.
+    const iconCircle = document.createElement('div')
+    iconCircle.style.cssText =
+      `position:relative;flex:none;width:52px;height:52px;border-radius:50%;background:#1a2230;` +
+      `border:3px solid ${info.color};display:flex;align-items:center;justify-content:center;` +
+      'font-size:22px;transition:filter 150ms,opacity 150ms'
+    iconCircle.textContent = info.icon
+    const tierPips = document.createElement('span')
+    tierPips.style.cssText =
+      `position:absolute;bottom:-7px;left:50%;transform:translateX(-50%);font-size:8px;` +
+      `letter-spacing:1px;color:${info.color};text-shadow:0 0 2px #000;white-space:nowrap`
+    iconCircle.appendChild(tierPips)
+    row.appendChild(iconCircle)
+
+    const infoEl = document.createElement('div')
+    infoEl.style.flex = '1'
+    infoEl.innerHTML =
+      `<div style="font-weight:bold;font-size:13px">${info.name}</div>` +
+      `<div style="font-size:11px;color:#9aa4b2">${info.desc}</div>` +
+      `<div class="tier-text" style="font-size:12px;margin-top:2px;color:${info.color}"></div>`
+    row.appendChild(infoEl)
+
+    const upgradeBtn = document.createElement('button')
+    upgradeBtn.textContent = 'Unlock'
+    upgradeBtn.style.cssText =
+      'padding:7px 16px;border-radius:16px;border:none;background:#5ad1ff;color:#0a1622;' +
+      'font-weight:bold;pointer-events:auto;cursor:pointer;flex:none;font-size:13px'
+    row.appendChild(upgradeBtn)
+    abilitiesHeader.appendChild(row)
+    abilityRows[id] = {
+      upgradeBtn,
+      tierTextEl: infoEl.querySelector('.tier-text'),
+      tierPips,
+      iconCircle,
+    }
+  }
+  shopCard.appendChild(abilitiesHeader)
+
+  // Body: catalog (left, grows) + ship inventory (right, fixed width) side
+  // by side, each scrolling on its own — min-height:0 is what actually
+  // lets a flex child shrink/scroll instead of forcing shopBody to grow
+  // past shopCard's fixed height.
+  const shopBody = document.createElement('div')
+  shopBody.style.cssText = 'flex:1;min-height:0;display:flex;gap:16px'
+  shopCard.appendChild(shopBody)
+
+  const shopLeftCol = document.createElement('div')
+  shopLeftCol.style.cssText = 'flex:1;min-width:0;min-height:0;overflow-y:auto'
+  shopBody.appendChild(shopLeftCol)
+
+  // Ship inventory — what's actually mounted in each of the 6 slots right
+  // now, so "what do I have" doesn't require scanning every catalog row's
+  // Buy/Equipped button state on the left. Kept in sync by updateShop, the
+  // same call main.js already makes every frame for the catalog.
+  const shopRightCol = document.createElement('div')
+  shopRightCol.style.cssText =
+    'flex:none;width:260px;min-height:0;overflow-y:auto;border-left:1px solid #3a4356;padding-left:16px'
+  shopBody.appendChild(shopRightCol)
+
+  const shopLoadout = document.createElement('div')
+  shopLoadout.style.cssText = 'display:flex;flex-direction:column;gap:6px'
+  const loadoutTitle = document.createElement('div')
+  loadoutTitle.textContent = 'Ship Inventory'
+  loadoutTitle.style.cssText = 'font-weight:bold;font-size:13px;color:#9aa4b2;margin-bottom:2px'
+  shopLoadout.appendChild(loadoutTitle)
+  const LOADOUT_SLOTS = [
+    { key: 'cannon', label: 'Cannon' },
+    { key: 'armor', label: 'Armor' },
+    { key: 'engine', label: 'Engine' },
+    { key: 'utility0', label: 'Utility' },
+    { key: 'utility1', label: 'Utility' },
+    { key: 'utility2', label: 'Utility' },
+  ]
+  const loadoutValueEls = {}
+  for (const slot of LOADOUT_SLOTS) {
+    const row = document.createElement('div')
+    row.style.cssText =
+      'display:flex;justify-content:space-between;align-items:center;gap:8px;' +
+      'background:rgba(255,255,255,0.04);border-radius:6px;padding:5px 8px;font-size:12px'
+    const label = document.createElement('span')
+    label.textContent = slot.label
+    label.style.cssText = 'color:#9aa4b2;flex:none'
+    const value = document.createElement('span')
+    value.style.cssText = 'text-align:right;font-weight:bold;color:#5a6478'
+    value.textContent = '— empty —'
+    row.appendChild(label)
+    row.appendChild(value)
+    shopLoadout.appendChild(row)
+    loadoutValueEls[slot.key] = value
+  }
+  shopRightCol.appendChild(shopLoadout)
+
+  // Tabs: "All" plus one per stat the shop's items can boost (see
+  // SHOP_TABS) — clicking one filters shopList down to just the modules
+  // that land in that category (moduleCategories), instead of always
+  // showing the whole catalog at once.
+  const shopTabsBar = document.createElement('div')
+  shopTabsBar.style.cssText = 'display:flex;gap:6px;overflow-x:auto;margin-bottom:10px;padding-bottom:2px'
+  shopLeftCol.appendChild(shopTabsBar)
+
   const shopList = document.createElement('div')
   shopList.style.cssText = 'display:flex;flex-direction:column;gap:8px'
-  shopCard.appendChild(shopList)
+  shopLeftCol.appendChild(shopList)
 
   const moduleRows = {}
   for (const mod of MODULE_CATALOG) {
@@ -355,10 +690,12 @@ export function createHud(container) {
       'display:flex;justify-content:space-between;align-items:center;gap:10px;' +
       'background:rgba(255,255,255,0.06);border-radius:8px;padding:8px 10px'
     const info = document.createElement('div')
+    const badges = moduleStatBadges(mod)
     info.innerHTML =
       `<div style="font-weight:bold;font-size:13px">${mod.name}</div>` +
       `<div style="font-size:11px;color:#9aa4b2">${SLOT_LABEL[mod.slot]} · ${mod.cost}g</div>` +
-      (mod.desc ? `<div style="font-size:11px;color:#cfd8e3">${mod.desc}</div>` : '')
+      (mod.desc ? `<div style="font-size:11px;color:#cfd8e3">${mod.desc}</div>` : '') +
+      (badges ? `<div style="font-size:12px;margin-top:2px">${badges}</div>` : '')
     const buyBtn = document.createElement('button')
     buyBtn.textContent = 'Buy'
     buyBtn.style.cssText =
@@ -367,13 +704,38 @@ export function createHud(container) {
     row.appendChild(info)
     row.appendChild(buyBtn)
     shopList.appendChild(row)
-    moduleRows[mod.id] = { buyBtn }
+    moduleRows[mod.id] = { buyBtn, row, categories: moduleCategories(mod) }
   }
 
+  const shopTabButtons = {}
+  function setShopTab(tabId) {
+    for (const [id, btn] of Object.entries(shopTabButtons)) {
+      const active = id === tabId
+      btn.style.background = active ? '#5ad1ff' : '#111722'
+      btn.style.color = active ? '#0a1622' : '#cfd8e3'
+    }
+    for (const mod of MODULE_CATALOG) {
+      const { row, categories } = moduleRows[mod.id]
+      row.style.display = tabId === 'all' || categories.includes(tabId) ? '' : 'none'
+    }
+  }
+  for (const tab of SHOP_TABS) {
+    const btn = document.createElement('button')
+    btn.textContent = tab.label
+    btn.style.cssText =
+      'flex:none;padding:5px 10px;border-radius:14px;border:1px solid #3a4356;background:#111722;' +
+      'color:#cfd8e3;font-size:12px;font-weight:bold;pointer-events:auto;cursor:pointer;white-space:nowrap'
+    btn.addEventListener('pointerdown', () => setShopTab(tab.id))
+    shopTabsBar.appendChild(btn)
+    shopTabButtons[tab.id] = btn
+  }
+  setShopTab('all')
+
+  // Pinned outside shopBody's scrolling columns so it never scrolls away.
   const closeShopBtn = document.createElement('button')
   closeShopBtn.textContent = 'Close'
   closeShopBtn.style.cssText =
-    'margin-top:12px;width:100%;padding:10px;border-radius:8px;border:none;' +
+    'flex:none;margin-top:12px;width:100%;padding:10px;border-radius:8px;border:none;' +
     'background:#3a4356;color:#fff;font-weight:bold;pointer-events:auto;cursor:pointer;font-size:14px'
   shopCard.appendChild(closeShopBtn)
 
@@ -507,11 +869,92 @@ export function createHud(container) {
     fireButton: fireBtn,
     rocketButton: rocket.button,
     turboButton: turbo.button,
+    shieldButton: shield.button,
     restartButton: restartBtn,
-    setWandoHp(hp, maxHp) {
+    debugButton,
+    setDebugPanelVisible(visible) {
+      if (debugPanel) debugPanel.style.display = visible ? 'block' : 'none'
+    },
+    // `unit` only for its label/team/hp (debug panel header); `treeRoot` is
+    // the static tree shape (aiTrees/registry.js) the unit's kind runs;
+    // `trace` is World.debugTrace, this tick's node id -> 'success'/
+    // 'failure' (a node missing from it simply wasn't reached this tick —
+    // e.g. a selector branch a success upstream short-circuited).
+    renderDebugUnit(unit, treeRoot, trace) {
+      if (!debugPanel) return
+      if (!unit) {
+        debugPanel.innerHTML = '<div style="color:#8fa0b8">Click a unit (creep, tower, or the ace) to watch its AI tree.</div>'
+        return
+      }
+      const renderNode = (node) => {
+        const def = DEBUG_BLOCKS_BY_ID[node.type] || DEBUG_BLOCKS_BY_ID[node.block]
+        const status = trace[node.id]
+        const color = DEBUG_STATUS_COLOR[status] || DEBUG_NOT_RUN_COLOR
+        const label = def ? def.label : node.type
+        const params = Object.entries(node.params || {})
+          .map(([k, v]) => `${k}=${v}`)
+          .join(', ')
+        let html =
+          `<div style="margin-left:10px;border-left:2px solid ${color};padding-left:6px;margin-top:3px">` +
+          `<span style="color:${color};font-weight:bold">${label}</span>`
+        if (params) html += ` <span style="color:#8fa0b8">(${params})</span>`
+        for (const child of node.children || []) html += renderNode(child)
+        html += '</div>'
+        return html
+      }
+      const header = `<div style="font-weight:bold;margin-bottom:4px">${unit.kind}${unit.isAce ? ' (ace)' : ''} — ${Math.round(unit.hp)}/${unit.maxHp} hp${unit.alive ? '' : ' (dead)'}</div>`
+      debugPanel.innerHTML = header + (treeRoot ? renderNode(treeRoot) : '<div style="color:#8fa0b8">No tree assigned.</div>')
+    },
+    // `baseMaxHp` (Hero.baseMaxHp — her level-1/no-modules max) defaults to
+    // `maxHp` so a caller that doesn't pass it just gets the old
+    // all-one-color behavior (no bonus zone to carve out).
+    // sB splits the arc into a base-HP zone [0, sB] and a bonus-HP zone
+    // [sB, 100] (0 bonus -> sB=100, so the bonus zone/segments collapse to
+    // nothing and this behaves exactly like the old single-color gauge).
+    // The filled range is [0, filledEnd]: this gauge's fill always grows
+    // from the ring's left end, so as HP drops, filledEnd shrinks and the
+    // fill's *right* edge recedes leftward first — meaning the bonus zone
+    // (pinned to the right end, at [sB,100]) is always the first thing to
+    // empty out, before any of the base zone to its left does. That's
+    // exactly the "extra HP depletes before base HP" behavior a purple
+    // overhealth-style segment should have.
+    setWandoHp(hp, maxHp, baseMaxHp = maxHp) {
       const frac = Math.max(0, Math.min(1, hp / maxHp))
-      hpFill.setAttribute('stroke-dashoffset', String(100 - frac * 100))
+      const sB = maxHp > 0 ? (100 * Math.min(baseMaxHp, maxHp)) / maxHp : 100
+      const filledEnd = 100 * frac
+      setArcSegment(hpTrackBase, 0, sB)
+      setArcSegment(hpTrackBonus, sB, 100)
+      setArcSegment(hpFill, 0, Math.min(sB, filledEnd))
+      setArcSegment(hpFillBonus, sB, filledEnd)
       hpNumber.textContent = String(Math.max(0, Math.round(hp)))
+    },
+    // `stats` = { attack, defense, fireRate, speed, stamina } — raw
+    // display values already computed by the caller (main.js), not Hero
+    // internals, same as setWandoHp. defense is shown as a percentage,
+    // fireRate as shots/sec; attack/speed/stamina are shown as-is.
+    // `base` = level-only values, `total` = with equipped modules. Each row
+    // reads "base + bonus" (bonus in green, e.g. "20 + 13", "5 + 8%"), or
+    // just the base value when no module boosts that stat.
+    setPlayerStats(base, total = base) {
+      for (const { stat } of STAT_FIELD) {
+        const { format, unit } = STAT_DISPLAY[stat]
+        const b = format(base[stat])
+        const t = format(total[stat])
+        const bonus = Math.round((t - b) * 10) / 10
+        const key = `${b}|${bonus}`
+        const el = statValueEls[stat]
+        if (el.dataset.key === key) continue // unchanged — skip the DOM write
+        el.dataset.key = key
+        el.innerHTML = ''
+        el.append(`${b}`)
+        if (bonus > 0) {
+          const span = document.createElement('span')
+          span.style.color = '#7cffb2'
+          span.textContent = ` + ${bonus}`
+          el.append(span)
+        }
+        el.append(unit)
+      }
     },
     setAllyBaseHp(frac) {
       allyBase.fill.style.width = `${Math.max(0, frac) * 100}%`
@@ -540,11 +983,29 @@ export function createHud(container) {
     setTurboCooldown(frac) {
       turbo.setCooldown(frac)
     },
-    setRocketLocked(locked, unlockLevel) {
-      rocket.setLocked(locked, unlockLevel)
+    setShieldCooldown(frac) {
+      shield.setCooldown(frac)
     },
-    setTurboLocked(locked, unlockLevel) {
-      turbo.setLocked(locked, unlockLevel)
+    setRocketLocked(locked) {
+      rocket.setLocked(locked)
+    },
+    setTurboLocked(locked) {
+      turbo.setLocked(locked)
+    },
+    setShieldLocked(locked) {
+      shield.setLocked(locked)
+    },
+    // tiers = world.abilityTiers ({ rocket, turbo, shield }, each 0-
+    // ABILITY_MAX_TIER) — updates every action button's pip row at once.
+    setAbilityTiers(tiers, maxTier) {
+      rocket.setTier(tiers.rocket, maxTier)
+      turbo.setTier(tiers.turbo, maxTier)
+      shield.setTier(tiers.shield, maxTier)
+    },
+    // Toggles the white diagonal-stripe overlay on Wando's HP ring (see
+    // hpShieldOverlay below) while her damage-reduction shield is up.
+    setShieldActive(active) {
+      hpShieldOverlay.style.opacity = active ? '1' : '0'
     },
     // xpFrac: 0..1 progress toward the next level (callers pass 1 at the
     // level cap, where there's no "next" to show progress toward).
@@ -562,6 +1023,12 @@ export function createHud(container) {
     toggleShop() {
       if (shopButton.style.display === 'none') return
       shopPanel.style.display = shopPanel.style.display === 'flex' ? 'none' : 'flex'
+    },
+    // main.js freezes Wando in place while the shop panel is up (see
+    // World.update's playerFrozen) and gates the fire/rocket/turbo keyboard
+    // shortcuts, which the panel's overlay doesn't block on its own.
+    isShopOpen() {
+      return shopPanel.style.display === 'flex'
     },
     syncLog(entries) {
       const visible = entries.slice(-MAX_LOG_LINES)
@@ -604,10 +1071,51 @@ export function createHud(container) {
       }
     },
     moduleBuyButtons: Object.fromEntries(Object.entries(moduleRows).map(([id, r]) => [id, r.buyBtn])),
+    abilityUpgradeButtons: Object.fromEntries(ABILITY_IDS.map((id) => [id, abilityRows[id].upgradeBtn])),
+    // Called every frame alongside updateShop, same reasoning.
+    updateAbilities(points, tiers) {
+      abilityPointsText.textContent = `✨ ${points} ability point${points === 1 ? '' : 's'} to spend`
+      for (const id of ABILITY_IDS) {
+        const tier = tiers[id]
+        const locked = tier === 0
+        const { upgradeBtn, tierTextEl, tierPips, iconCircle } = abilityRows[id]
+        const pips = '●'.repeat(tier) + '○'.repeat(ABILITY_MAX_TIER - tier)
+        tierTextEl.textContent = locked ? `Locked — ${pips}` : `Tier ${tier}/${ABILITY_MAX_TIER} — ${pips}`
+        tierPips.textContent = pips
+        // Same dimmed/grayscale look the HUD's own action button uses
+        // while locked (see makeActionButton's setLocked).
+        iconCircle.style.filter = locked ? 'grayscale(1) brightness(0.5)' : 'none'
+        iconCircle.style.opacity = locked ? '0.5' : '1'
+        const maxed = tier >= ABILITY_MAX_TIER
+        const affordable = points > 0
+        upgradeBtn.disabled = maxed || !affordable
+        upgradeBtn.style.opacity = maxed || affordable ? '1' : '0.4'
+        upgradeBtn.textContent = maxed ? 'Maxed' : locked ? 'Unlock' : 'Upgrade'
+      }
+    },
     // Called every frame; cheap (a dozen small DOM writes) and the panel is
     // hidden most of the time anyway.
     updateShop(gold, equippedModules) {
       shopGoldText.textContent = `\u{1F4B0} ${gold}`
+      const slotModules = {
+        cannon: equippedModules.cannon,
+        armor: equippedModules.armor,
+        engine: equippedModules.engine,
+        utility0: equippedModules.utility[0],
+        utility1: equippedModules.utility[1],
+        utility2: equippedModules.utility[2],
+      }
+      for (const [key, mod] of Object.entries(slotModules)) {
+        const el = loadoutValueEls[key]
+        if (!mod) {
+          el.textContent = '— empty —'
+          el.style.color = '#5a6478'
+        } else {
+          const badges = moduleStatBadges(mod)
+          el.innerHTML = badges ? `${mod.name} <span style="font-weight:normal">${badges}</span>` : mod.name
+          el.style.color = '#fff'
+        }
+      }
       const equippedIds = new Set(
         [
           equippedModules.cannon?.id,
@@ -629,11 +1137,15 @@ export function createHud(container) {
     // [nearMidFrac, nearBaseFrac] — already in the left-to-right display
     // order for the enemy group, which mirrors the ally group outward from
     // the shared midpoint.
-    setTowerStates(allyFracs, enemyFracsMidFirst) {
-      setTowerIcon(allyTowerNearBase, allyFracs[0])
-      setTowerIcon(allyTowerNearMid, allyFracs[1])
-      setTowerIcon(enemyTowerNearMid, enemyFracsMidFirst[0])
-      setTowerIcon(enemyTowerNearBase, enemyFracsMidFirst[1])
+    // allyLanes/enemyLanes: one [nearBase, nearMid] HP-fraction pair per
+    // lane, in LANE_X order (left to right on screen).
+    setTowerStates(allyLanes, enemyLanes) {
+      for (const [group, lanes] of [[allyTowers, allyLanes], [enemyTowers, enemyLanes]]) {
+        group.lanes.forEach((icons, i) => {
+          setTowerIcon(icons.nearBase, lanes[i]?.[0] ?? 0)
+          setTowerIcon(icons.nearMid, lanes[i]?.[1] ?? 0)
+        })
+      }
     },
     setGyro(yawRad, pitchFrac) {
       // pitchFrac: -1..1 (nose down..nose up). Nose up moves the horizon

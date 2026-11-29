@@ -3,10 +3,10 @@ import { World } from './World.js'
 import { Hero } from './entities/Hero.js'
 import { Tower } from './entities/Tower.js'
 import { Stronghold } from './entities/Stronghold.js'
-import { createGround, createPlayerShipMesh, SHIP_CHOICES } from './visuals.js'
+import { createGround, createLanePaths, createPlayerShipMesh, createShopZoneDome, SHIP_CHOICES } from './visuals.js'
 import { pickShip } from './shipPicker.js'
 import { createSteeringController } from './input.js'
-import { manualAttack, fireRocket, activateTurbo } from './ai.js'
+import { manualAttack, fireRocket, activateTurbo, activateShield } from './ai.js'
 import { updateHealthBars } from './healthbar.js'
 import { createHud } from './hud.js'
 import {
@@ -15,18 +15,24 @@ import {
   BASE_Z,
   LANE_LENGTH,
   LANE_WIDTH,
+  LANE_X,
+  ARENA_HALF_WIDTH,
+  LANE_BRANCH_DIST,
+  SHOP_RADIUS,
   HERO_ROLES,
   PITCH_LIMIT,
   CRASH_FALL_MS,
   RESPAWN_MS,
   ROCKET_COOLDOWN_MS,
   TURBO_COOLDOWN_MS,
-  ROCKET_UNLOCK_LEVEL,
-  TURBO_UNLOCK_LEVEL,
+  SHIELD_COOLDOWN_MS,
+  ABILITY_TIER_COOLDOWN_MULT,
+  ABILITY_MAX_TIER,
   MAX_LEVEL,
   xpForLevel,
   MODULE_CATALOG,
   SCANNER_RANGE,
+  randomHeroSpawn,
 } from './config.js'
 
 const container = document.getElementById('game-container')
@@ -54,35 +60,81 @@ const sun = new THREE.DirectionalLight(0xffffff, 0.8)
 sun.position.set(20, 40, 10)
 scene.add(sun)
 
-const ground = createGround(LANE_LENGTH, LANE_WIDTH)
+const ground = createGround(LANE_LENGTH, ARENA_HALF_WIDTH * 2)
 scene.add(ground)
+scene.add(createLanePaths(LANE_X, LANE_LENGTH, LANE_WIDTH, LANE_BRANCH_DIST))
 
 const world = new World(scene)
+
+// Dev-only cheat mode — ?cheat=gold in the URL starts the match with a big
+// gold stockpile, for testing shop modules without grinding kills first.
+// Same import.meta.env.DEV gating as the AI editor/debug tools: Vite
+// replaces it with a literal `false` in the production build, so this is
+// dead code there and never reachable by players regardless of the URL.
+if (import.meta.env.DEV && new URLSearchParams(window.location.search).get('cheat') === 'gold') {
+  world.gold = 10000
+}
 
 world.addStronghold(TEAM.ALLY, new Stronghold(TEAM.ALLY))
 world.addStronghold(TEAM.ENEMY, new Stronghold(TEAM.ENEMY))
 
+// Marks the shop's availability radius around the player's own base (see
+// World.isNearAllyBase/SHOP_RADIUS) so it's visible at a glance where to
+// fly, instead of having to guess. Only the ally side — the shop is only
+// ever the player's own.
+const shopZoneDome = createShopZoneDome(SHOP_RADIUS)
+shopZoneDome.position.set(0, 0, BASE_Z[TEAM.ALLY])
+scene.add(shopZoneDome)
+
+// Two towers per lane per side (TOWER_Z = [nearBase, nearMid]); `lane`
+// is the index into LANE_X, used by the HUD's per-lane tower icons.
+// nearMid is *constructed* first so nearBase can reference it as its
+// guardedBy (see Tower.js/Unit.takeDamage — the base tower takes much
+// less damage while the mid one in the same lane still stands, same as a
+// real backdoor-protected inner turret), but still added to world.towers
+// in [nearBase, nearMid] order — main.js's towerStates HUD helper below
+// relies on that insertion order matching TOWER_Z's.
 for (const team of [TEAM.ALLY, TEAM.ENEMY]) {
-  for (const z of TOWER_Z[team]) {
-    world.addTower(new Tower(team, 0, z))
-  }
+  LANE_X.forEach((x, lane) => {
+    const [nearBaseZ, nearMidZ] = TOWER_Z[team]
+    const nearMidTower = new Tower(team, x, nearMidZ)
+    const nearBaseTower = new Tower(team, x, nearBaseZ, { guardedBy: nearMidTower })
+    nearBaseTower.lane = lane
+    nearMidTower.lane = lane
+    world.addTower(nearBaseTower)
+    world.addTower(nearMidTower)
+  })
 }
 
-// Just the player on the ally side for now, instead of a 5-hero squadron —
-// mirrors the enemy side already being just one hero (the ace). No other
-// ally bot heroes exist; only creeps fight alongside her.
-const allyBaseZ = BASE_Z[TEAM.ALLY]
-const wando = new Hero(HERO_ROLES.VANGUARD, TEAM.ALLY, 0, allyBaseZ - Math.sign(allyBaseZ) * 6, {
+// Randomized (see config.js's randomHeroSpawn) so she doesn't always
+// start dead-center on the lane, directly in front of her own tower.
+const initialSpawn = randomHeroSpawn(TEAM.ALLY)
+const wando = new Hero(HERO_ROLES.VANGUARD, TEAM.ALLY, initialSpawn.x, initialSpawn.z, {
   isPlayer: true,
 })
 world.addHero(wando)
 
-// Just one enemy hero — a single aggressive "ace" instead of a mirrored
-// 5-hero squadron, with its own distinct AI (a decision tree, see aiTrees/) rather than
-// the generic bot-hero chase loop every creep still uses.
-// Spawns (and respawns) exactly at its own base, not offset forward like
-// Wando.
-world.addHero(new Hero(HERO_ROLES.VANGUARD, TEAM.ENEMY, 0, BASE_Z[TEAM.ENEMY], { isAce: true }))
+// The enemy's single aggressive "ace" — its own distinct AI (a decision
+// tree, see aiTrees/) rather than the generic bot-hero chase loop the 2
+// bot heroes below (and every creep) use.
+// Spawn randomized the same way as Wando's (randomHeroSpawn) — same rule
+// for both sides, not a player-only perk.
+const aceInitialSpawn = randomHeroSpawn(TEAM.ENEMY)
+world.addHero(new Hero(HERO_ROLES.VANGUARD, TEAM.ENEMY, aceInitialSpawn.x, aceInitialSpawn.z, { isAce: true }))
+
+// 2 bot heroes per side, alongside the player/ace — a ranged Marksman and
+// a tanky Sentinel, one pair patrolling each outer lane (LANE_X's first
+// and last entries; the player/ace roam freely and the center lane is
+// creep-only). Plain aiStep bots (ai.js) like the old pre-ace squadron,
+// not a decision tree — just more bodies in the fight, no special AI.
+const BOT_HERO_ROLES = [HERO_ROLES.MARKSMAN, HERO_ROLES.SENTINEL]
+const OUTER_LANE_X = [LANE_X[0], LANE_X[LANE_X.length - 1]]
+for (const team of [TEAM.ALLY, TEAM.ENEMY]) {
+  const baseZ = BASE_Z[team]
+  BOT_HERO_ROLES.forEach((role, i) => {
+    world.addHero(new Hero(role, team, OUTER_LANE_X[i], baseZ - Math.sign(baseZ) * 6))
+  })
+}
 
 // Exposed for debugging/automated smoke tests only.
 window.__debug = { world, wando, camera, ground, scene }
@@ -91,6 +143,53 @@ const hud = createHud(container)
 window.__debug.hud = hud // debugging/automated smoke tests only
 
 const steering = createSteeringController(renderer)
+
+// Dev-only AI debug mode (hud.js's "🔍 AI Debug" button, DEV-gated there) —
+// spectate instead of piloting Wando: she holds still (reuses the same
+// playerFrozen the shop panel already uses — see isPlayerFrozen below) and
+// her gun/rocket/turbo are locked out, while clicking any creep/tower/the
+// ace watches that unit's decision tree evaluate live in hud.js's panel.
+let debugMode = false
+const debugRaycaster = new THREE.Raycaster()
+
+function isPlayerFrozen() {
+  return hud.isShopOpen() || debugMode
+}
+
+if (hud.debugButton) {
+  hud.debugButton.addEventListener('pointerdown', () => {
+    debugMode = !debugMode
+    hud.setDebugPanelVisible(debugMode)
+    world.setDebugUnit(null)
+    // She's frozen and can't bounce/dodge while spectating (see
+    // isPlayerFrozen below) — without this she'd just stand there and get
+    // farmed by whatever's still fighting nearby.
+    wando.invulnerable = debugMode
+    if (debugMode) hud.renderDebugUnit(null, null, {})
+  })
+
+  renderer.domElement.addEventListener('pointerdown', (e) => {
+    if (!debugMode) return
+    const rect = renderer.domElement.getBoundingClientRect()
+    const ndc = new THREE.Vector2(
+      ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      -((e.clientY - rect.top) / rect.height) * 2 + 1
+    )
+    debugRaycaster.setFromCamera(ndc, camera)
+    let closest = null
+    let closestDist = Infinity
+    for (const unit of world.allAlive()) {
+      if (unit.isPlayer) continue // nothing to observe — she's piloted, not tree-driven
+      const hits = debugRaycaster.intersectObject(unit.mesh, true)
+      if (hits.length && hits[0].distance < closestDist) {
+        closestDist = hits[0].distance
+        closest = unit
+      }
+    }
+    world.setDebugUnit(closest)
+    hud.renderDebugUnit(closest, closest ? world.treeFor(closest) : null, world.debugTrace)
+  })
+}
 
 hud.abilityButton.addEventListener('pointerdown', () => {
   const now = performance.now()
@@ -110,6 +209,7 @@ function setAutoFire(on) {
   autoFire = on
   hud.setAutoFire(on)
 }
+setAutoFire(true) // on by default — tap the fire button or press F to turn it off
 hud.fireButton.addEventListener('pointerdown', () => setAutoFire(!autoFire))
 
 window.addEventListener('keydown', (e) => {
@@ -133,35 +233,53 @@ function getAimRay() {
 
 // Effective cooldowns factor in the player's cooldownReduction stat (see
 // Hero.recomputeStats, fed by level growth and the Cooldown Coil utility
-// module) — both the gating check and the HUD's clock-wipe need to agree
-// on the same reduced value, not the raw constant.
+// module) *and* the ability's own tier (see config.js's
+// ABILITY_TIER_COOLDOWN_MULT — tier 2/3 cut it further on top of that) —
+// both the gating check and the HUD's clock-wipe need to agree on the same
+// reduced value, not the raw constant.
 function effectiveRocketCooldown() {
-  return ROCKET_COOLDOWN_MS * (1 - wando.cooldownReduction)
+  return ROCKET_COOLDOWN_MS * (1 - wando.cooldownReduction) * ABILITY_TIER_COOLDOWN_MULT[world.abilityTiers.rocket]
 }
 function effectiveTurboCooldown() {
-  return TURBO_COOLDOWN_MS * (1 - wando.cooldownReduction)
+  return TURBO_COOLDOWN_MS * (1 - wando.cooldownReduction) * ABILITY_TIER_COOLDOWN_MULT[world.abilityTiers.turbo]
+}
+function effectiveShieldCooldown() {
+  return SHIELD_COOLDOWN_MS * (1 - wando.cooldownReduction) * ABILITY_TIER_COOLDOWN_MULT[world.abilityTiers.shield]
 }
 
-// Special attacks unlock with level (see config.js's ROCKET_UNLOCK_LEVEL/
-// TURBO_UNLOCK_LEVEL) rather than being available from the start.
+// Special attacks no longer unlock with level directly — see World.addXp
+// (grants an ability point every level) and the shop's Abilities tab
+// (spends one to raise an ability from locked (tier 0) up through
+// ABILITY_MAX_TIER).
 function tryFireRocket() {
   const now = performance.now()
-  if (wando.alive && world.level >= ROCKET_UNLOCK_LEVEL && now >= wando.actionLockedUntil) {
+  if (wando.alive && !isPlayerFrozen() && world.abilityTiers.rocket >= 1 && now >= wando.actionLockedUntil) {
     fireRocket(wando, world, now, getAimRay(), effectiveRocketCooldown())
   }
 }
 hud.rocketButton.addEventListener('pointerdown', tryFireRocket)
 
 function tryActivateTurbo() {
-  if (wando.alive && world.level >= TURBO_UNLOCK_LEVEL) {
+  if (wando.alive && !isPlayerFrozen() && world.abilityTiers.turbo >= 1) {
     activateTurbo(wando, performance.now(), effectiveTurboCooldown())
   }
 }
 hud.turboButton.addEventListener('pointerdown', tryActivateTurbo)
 
+function tryActivateShield() {
+  if (wando.alive && !isPlayerFrozen() && world.abilityTiers.shield >= 1) {
+    activateShield(wando, performance.now(), effectiveShieldCooldown())
+  }
+}
+hud.shieldButton.addEventListener('pointerdown', tryActivateShield)
+
 window.addEventListener('keydown', (e) => {
   if (e.key === '1') tryFireRocket()
   if (e.key === '2' || e.key.toLowerCase() === 't') tryActivateTurbo()
+  // Just '3', not an 's' mirror like turbo's 't' — 's' is already WASD
+  // pitch-down (see input.js's keyboardSteer) and would fire every time
+  // the player pitches down with the keyboard.
+  if (e.key === '3') tryActivateShield()
   if (e.key.toLowerCase() === 'b') hud.toggleShop()
 })
 
@@ -171,6 +289,14 @@ window.addEventListener('keydown', (e) => {
 for (const mod of MODULE_CATALOG) {
   hud.moduleBuyButtons[mod.id].addEventListener('pointerdown', () => {
     world.buyModule(mod.id)
+  })
+}
+
+// Abilities tab — spends a level-up point to raise one special attack's
+// tier (see config.js's ABILITY_IDS/World.spendAbilityPoint).
+for (const id of Object.keys(hud.abilityUpgradeButtons)) {
+  hud.abilityUpgradeButtons[id].addEventListener('pointerdown', () => {
+    world.spendAbilityPoint(id)
   })
 }
 
@@ -228,7 +354,9 @@ function updateCrash(now, dt) {
 // Start of match: the player picks her ship (see shipPicker.js). Until she
 // does, the whole simulation is paused — wave timers etc. advance by dt
 // inside world.update, so skipping it freezes everything cleanly. The enemy
-// ace keeps the default ship (SHIP_CHOICES[0]) Hero.js built it with.
+// ace keeps the default ship (SHIP_CHOICES[0]) Hero.js built it with, and
+// (deliberately) its default stats too — only the player's pick applies an
+// archetype.
 let shipChosen = false
 pickShip(container, SHIP_CHOICES, TEAM.ALLY).then((family) => {
   const old = wando.mesh
@@ -240,27 +368,33 @@ pickShip(container, SHIP_CHOICES, TEAM.ALLY).then((family) => {
   old.material.dispose()
   wando.mesh = mesh
   scene.add(mesh)
+  // Fast-but-fragile / slow-and-bulky / mid-speed-high-damage — see
+  // config.js's SHIP_ARCHETYPES, keyed by the same family.id the visual
+  // choice already uses.
+  wando.applyShipArchetype(family.id)
+  wando.recomputeStats(world.level, world.equippedModules)
   shipChosen = true
 })
 
-// Threat Scanner: project every living enemy within SCANNER_RANGE into
-// screen space and size its [ ] bracket from the unit's bounding sphere
-// (cached per unit — meshes never change shape) at its view depth.
+// Threat Scanner: a default feature of every aircraft (not a shop module) —
+// project every living enemy hero within SCANNER_RANGE into screen space and
+// size its [ ] bracket from the unit's bounding sphere (cached per unit —
+// meshes never change shape) at its view depth.
 const _scanBox = new THREE.Box3()
 const _scanSphere = new THREE.Sphere()
 const _scanCamDir = new THREE.Vector3()
 const _scanProj = new THREE.Vector3()
 const _scanToUnit = new THREE.Vector3()
-const SCANNER_COLOR = { hero: '#ff9a2e', base: '#ff3b6b' }
+const SCANNER_COLOR = '#ff9a2e'
 function computeScannerMarks() {
-  if (!wando.alive || !wando.hasScanner) return []
+  if (!wando.alive) return []
   const w = window.innerWidth
   const h = window.innerHeight
   const focalPx = h / 2 / Math.tan((camera.fov * Math.PI) / 360)
   camera.getWorldDirection(_scanCamDir)
   const marks = []
   for (const unit of world.allAlive()) {
-    if (unit.team !== TEAM.ENEMY) continue
+    if (unit.team !== TEAM.ENEMY || unit.kind !== 'hero') continue
     const pos = unit.mesh.position
     if (pos.distanceTo(wando.mesh.position) > SCANNER_RANGE) continue
     const depth = _scanToUnit.subVectors(pos, camera.position).dot(_scanCamDir)
@@ -276,8 +410,8 @@ function computeScannerMarks() {
       x: (_scanProj.x * 0.5 + 0.5) * w,
       y: (-_scanProj.y * 0.5 + 0.5) * h,
       size,
-      color: SCANNER_COLOR[unit.kind] ?? '#ff4a4a',
-      label: unit.kind === 'hero' ? `${unit.isAce ? 'ACE ' : ''}${Math.round(pos.distanceTo(wando.mesh.position))}m` : '',
+      color: SCANNER_COLOR,
+      label: `${unit.isAce ? 'ACE ' : ''}${Math.round(pos.distanceTo(wando.mesh.position))}m`,
     })
   }
   return marks
@@ -292,18 +426,25 @@ function animate() {
     return
   }
 
+  const frozen = isPlayerFrozen()
   wando.steer = steering.getSteer()
   firing = autoFire || keyFiring
-  if (firing && wando.alive && now >= wando.actionLockedUntil) {
+  if (firing && wando.alive && !frozen && now >= wando.actionLockedUntil) {
     const hit = manualAttack(wando, world, now, getAimRay())
     if (hit) hud.showHitMarker()
   }
 
   if (!world.matchOver) {
-    world.update(dt, now)
+    world.update(dt, now, { playerFrozen: frozen })
   } else if (!matchOverShown) {
     matchOverShown = true
     hud.showMatchOver(world.winner === TEAM.ALLY)
+  }
+
+  // Dev-only AI debug panel — re-render every frame so the selected unit's
+  // trace stays live (World.update just refreshed world.debugTrace above).
+  if (debugMode && world.debugUnit) {
+    hud.renderDebugUnit(world.debugUnit, world.treeFor(world.debugUnit), world.debugTrace)
   }
 
   if (wasAlive && !wando.alive) startCrash(now)
@@ -352,7 +493,19 @@ function animate() {
   }
   lastWandoHp = wando.hp
 
-  hud.setWandoHp(wando.hp, wando.maxHp)
+  hud.setWandoHp(wando.hp, wando.maxHp, wando.baseMaxHp)
+  // Base (level-only, see Hero.recomputeStats's baseStats) vs. total
+  // (with equipped modules) — the panel shows "base + bonus". Before the
+  // first recompute there are no modules, so base = current values.
+  const statsOf = (s) => ({
+    attack: s.damage,
+    defense: s.defense,
+    fireRate: 1000 / s.attackIntervalMs,
+    speed: s.speed,
+    stamina: s.maxHp,
+  })
+  const totalStats = statsOf(wando)
+  hud.setPlayerStats(wando.baseStats ? statsOf(wando.baseStats) : totalStats, totalStats)
   hud.setAllyBaseHp(world.strongholds[TEAM.ALLY].hp / world.strongholds[TEAM.ALLY].maxHp)
   hud.setEnemyBaseHp(world.strongholds[TEAM.ENEMY].hp / world.strongholds[TEAM.ENEMY].maxHp)
   const abilityElapsed = now - wando.lastAbilityAt
@@ -363,12 +516,17 @@ function animate() {
   const collisionLockFrac = now < wando.actionLockedUntil ? 1 : 0
   const fireElapsed = now - wando.lastAttackAt
   hud.setFireCooldown(Math.max(collisionLockFrac, 1 - fireElapsed / wando.attackIntervalMs))
-  hud.setRocketLocked(world.level < ROCKET_UNLOCK_LEVEL, ROCKET_UNLOCK_LEVEL)
-  hud.setTurboLocked(world.level < TURBO_UNLOCK_LEVEL, TURBO_UNLOCK_LEVEL)
+  hud.setRocketLocked(world.abilityTiers.rocket === 0)
+  hud.setTurboLocked(world.abilityTiers.turbo === 0)
+  hud.setShieldLocked(world.abilityTiers.shield === 0)
+  hud.setAbilityTiers(world.abilityTiers, ABILITY_MAX_TIER)
   const rocketElapsed = now - wando.lastRocketAt
   hud.setRocketCooldown(Math.max(collisionLockFrac, 1 - rocketElapsed / effectiveRocketCooldown()))
   const turboElapsed = now - wando.lastTurboAt
   hud.setTurboCooldown(Math.max(0, 1 - turboElapsed / effectiveTurboCooldown()))
+  const shieldElapsed = now - wando.lastShieldAt
+  hud.setShieldCooldown(Math.max(0, 1 - shieldElapsed / effectiveShieldCooldown()))
+  hud.setShieldActive(now < wando.damageReductionUntil)
   hud.setGyro(wando.yaw, wando.pitch / PITCH_LIMIT)
   hud.setGold(world.gold)
   if (world.gold > lastGold) hud.spawnGoldGain(world.gold - lastGold)
@@ -379,23 +537,24 @@ function animate() {
   // gearing up. Purchases equip immediately, so they're active on respawn.
   const shopAvailable = world.isNearAllyBase(wando) || !wando.alive
   hud.setShopAvailable(shopAvailable)
-  if (shopAvailable) hud.updateShop(world.gold, world.equippedModules)
+  if (shopAvailable) {
+    hud.updateShop(world.gold, world.equippedModules)
+    hud.updateAbilities(world.abilityPoints, world.abilityTiers)
+  }
   // Only touch the log DOM when something changed (a new entry or a
   // counter bump on the latest one) — see World.js's _pushLog.
   if (world.eventLogVersion !== loggedEventVersion) {
     hud.syncLog(world.eventLog)
     loggedEventVersion = world.eventLogVersion
   }
-  // TOWER_Z lists each side [nearBase, nearMid], and towers are created in
-  // that same order, so the filtered arrays already come out [nearBase,
-  // nearMid] for ally. Enemy is displayed mid-first (mirroring ally outward
-  // from the shared midpoint), hence the reverse.
-  const allyTowers = world.towers.filter((t) => t.team === TEAM.ALLY)
-  const enemyTowers = world.towers.filter((t) => t.team === TEAM.ENEMY)
-  hud.setTowerStates(
-    allyTowers.map((t) => (t.alive ? t.hp / t.maxHp : 0)),
-    [...enemyTowers].reverse().map((t) => (t.alive ? t.hp / t.maxHp : 0))
-  )
+  // Per side: one [nearBase, nearMid] pair of HP fractions per lane, in
+  // LANE_X order (left to right on screen). Towers are created lane by
+  // lane in TOWER_Z order, so filtering by team + lane keeps that order.
+  const towerStates = (team) =>
+    LANE_X.map((_, lane) =>
+      world.towers.filter((t) => t.team === team && t.lane === lane).map((t) => (t.alive ? t.hp / t.maxHp : 0))
+    )
+  hud.setTowerStates(towerStates(TEAM.ALLY), towerStates(TEAM.ENEMY))
   hud.setCrosshairVisible(!crash)
   hud.setTargetedWarning(world.towers.some((t) => t.alive && t.aimTarget === wando))
   hud.setRespawnCountdown(

@@ -4,6 +4,6 @@
   "root": {
     "type": "action",
     "block": "tower-telegraph-attack",
-    "params": { "aimMs": 2000 }
+    "params": { "aimMs": 600 }
   }
 }

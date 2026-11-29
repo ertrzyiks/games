@@ -9,10 +9,13 @@ import {
   ROCKET_EXTRA_TOLERANCE,
   TURBO_DURATION_MS,
   TURBO_COOLDOWN_MS,
+  SHIELD_DURATION_MS,
+  SHIELD_COOLDOWN_MS,
   WANDO_STREAM_OFFSET,
   WANDO_COLLISION_RADIUS,
   COLLISION_BOUNCE_KNOCKBACK,
   COLLISION_ATTACK_LOCKOUT_MS,
+  COLLISION_BOUNCE_TURN_DEG,
   otherTeam,
 } from './config.js'
 
@@ -28,10 +31,14 @@ export function aiStep(unit, world, now, dt) {
   if (!unit.alive) return
 
   if (unit.kind === 'hero' && unit.isPlayer) {
+    // Only start a *new* bounce once any previous one's lockout has
+    // cleared — otherwise re-touching the same obstacle every frame while
+    // still sliding past it would keep restarting the smooth turn (see
+    // bounceOffCollision) from scratch, effectively re-freezing it at the
+    // same small angle forever instead of ever finishing the correction.
     const collided = world.nearestEnemyInRadius(unit, WANDO_COLLISION_RADIUS)
-    if (collided) {
+    if (collided && now >= unit.actionLockedUntil) {
       bounceOffCollision(unit, collided, now)
-      return
     }
     unit.flyForward(dt, now)
     return
@@ -127,6 +134,14 @@ export function manualAttack(unit, world, now, aimRay) {
 // Tolerance widens with distance (FIRE_RAY_TOLERANCE near, +FIRE_RAY_SPREAD
 // per unit of range) — a flat tolerance made long-range hits require
 // near-pixel-perfect alignment, which read as "shots do nothing far away."
+// Also widens per-target by `other.hitRadius` (Unit.js's bounding-sphere
+// radius of the target's own mesh) — without it, the flat tolerance alone
+// was tighter than a big target's actual visible width (a tower/base is far
+// wider than FIRE_RAY_TOLERANCE), so a bolt that visibly flew straight
+// through the model still rolled a miss because its line only grazed the
+// target's center within a tolerance sized for a small hero/creep. Letting
+// each target's own size count is also what makes long-range fire against a
+// normal-sized ship actually land again, not just big structures.
 // `extraTolerance` lets a bigger projectile (the rocket) be more forgiving
 // than the gun without duplicating this whole scan. `aimRay` (see
 // manualAttack) overrides the ray's origin/direction — bots never pass one,
@@ -143,7 +158,7 @@ function findForwardTarget(unit, world, extraTolerance = 0, aimRay) {
     const forwardDist = toOther.dot(forward) // how far along the ray
     if (forwardDist <= 0 || forwardDist > bestForwardDist) continue
     const lateralDist = toOther.addScaledVector(forward, -forwardDist).length() // perpendicular offset
-    const tolerance = FIRE_RAY_TOLERANCE + forwardDist * FIRE_RAY_SPREAD + extraTolerance
+    const tolerance = FIRE_RAY_TOLERANCE + forwardDist * FIRE_RAY_SPREAD + extraTolerance + other.hitRadius
     if (lateralDist > tolerance) continue
     best = { target: other, forwardDist }
     bestForwardDist = forwardDist
@@ -185,6 +200,17 @@ export function activateTurbo(unit, now, cooldownMs = TURBO_COOLDOWN_MS) {
   return true
 }
 
+// Wando's third special action: a temporary damage-reduction shield (see
+// Unit.takeDamage/config.js's SHIELD_DAMAGE_REDUCTION) — distinct from the
+// Guard Up role ability's flat HP-absorption pool. Returns true if it
+// actually activated (false if on cooldown).
+export function activateShield(unit, now, cooldownMs = SHIELD_COOLDOWN_MS) {
+  if (!unit.alive || now - unit.lastShieldAt < cooldownMs) return false
+  unit.lastShieldAt = now
+  unit.damageReductionUntil = now + SHIELD_DURATION_MS
+  return true
+}
+
 // towerStep and aceStep used to live here as hard-coded functions; both are
 // now expressed as decision trees instead (see aiTrees/ — tower-default.json
 // and ace-default.json, executed by aiTrees/interpreter.js's runTree,
@@ -195,13 +221,21 @@ export function activateTurbo(unit, now, cooldownMs = TURBO_COOLDOWN_MS) {
 // (blockLibrary.js).
 
 // Deflects the player away from whatever she just flew into instead of
-// destroying the ship: turns her to face away from the obstacle (so the
-// very next flyForward call carries her clear of it, left/right/behind
-// depending on her approach angle, not just reversing in place), nudges her
-// position by a small knockback so she isn't still overlapping it next
-// frame (otherwise she'd immediately re-collide and never actually clear
-// it), and briefly locks out her gun/rocket (main.js checks
-// actionLockedUntil before firing either).
+// destroying the ship: nudges her heading a little toward "away from it"
+// (so the next several flyForward calls gradually carry her clear, rather
+// than reversing in place), nudges her position by a small knockback so
+// she isn't still overlapping it next frame (otherwise she'd immediately
+// re-collide and never actually clear it), and briefly locks out her gun/
+// rocket (main.js checks actionLockedUntil before firing either).
+//
+// The heading change itself is deliberately small and eased in, not a
+// snap: facing fully away from the obstacle could be close to a 180 degree
+// flip in the time it takes to read one frame, which looked like a
+// teleport/glitch rather than a bounce. Only turning by
+// COLLISION_BOUNCE_TURN_DEG — whichever of left/right is the shorter way
+// toward "away" — and lerping into it over COLLISION_BOUNCE_TURN_MS (see
+// Hero.flyForward) keeps it small and lets the player actually see the
+// correction happen.
 function bounceOffCollision(unit, obstacle, now) {
   const away = new THREE.Vector3(
     unit.position.x - obstacle.position.x,
@@ -214,7 +248,13 @@ function bounceOffCollision(unit, obstacle, now) {
     away.set(Math.random() - 0.5, 0, Math.random() - 0.5)
   }
   away.normalize()
-  unit.yaw = Math.atan2(away.x, -away.z)
+  const awayYaw = Math.atan2(away.x, -away.z)
+  const turnLimit = THREE.MathUtils.degToRad(COLLISION_BOUNCE_TURN_DEG)
+  const delta = Math.atan2(Math.sin(awayYaw - unit.yaw), Math.cos(awayYaw - unit.yaw))
+  const clampedDelta = Math.max(-turnLimit, Math.min(turnLimit, delta))
+  unit.bounceFromYaw = unit.yaw
+  unit.bounceToYaw = unit.yaw + clampedDelta
+  unit.bounceStart = now
   unit.mesh.position.addScaledVector(away, COLLISION_BOUNCE_KNOCKBACK)
   unit.actionLockedUntil = now + COLLISION_ATTACK_LOCKOUT_MS
 }

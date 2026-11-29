@@ -1,6 +1,6 @@
 {
   "id": "ace-default",
-  "name": "Ace — Aggressive Hunter",
+  "name": "Ace — Objective Focused",
   "root": {
     "id": "n1",
     "type": "all",
@@ -23,15 +23,35 @@
             "id": "n4",
             "type": "action",
             "params": {
-              "radius": 90
+              "radius": 20,
+              "unitType": "player"
             },
-            "block": "acquire-player"
+            "block": "acquire-nearest-enemy"
+          },
+          {
+            "id": "n22",
+            "type": "action",
+            "params": {
+              "radius": 90,
+              "unitType": "creep"
+            },
+            "block": "acquire-nearest-enemy"
+          },
+          {
+            "id": "n23",
+            "type": "action",
+            "params": {
+              "radius": 90,
+              "unitType": "tower"
+            },
+            "block": "acquire-nearest-enemy"
           },
           {
             "id": "n5",
             "type": "action",
             "params": {
-              "radius": 90
+              "radius": 90,
+              "unitType": "base"
             },
             "block": "acquire-nearest-enemy"
           }
@@ -43,18 +63,13 @@
         "params": {},
         "children": [
           {
-            "id": "n7",
-            "type": "sequence",
-            "params": {},
+            "id": "n8",
+            "type": "condition",
+            "params": {
+              "distance": 6
+            },
+            "block": "distance-to-target-below",
             "children": [
-              {
-                "id": "n8",
-                "type": "condition",
-                "params": {
-                  "distance": 6
-                },
-                "block": "distance-to-target-below"
-              },
               {
                 "id": "n9",
                 "type": "action",
@@ -68,14 +83,18 @@
           {
             "id": "n10",
             "type": "action",
-            "params": {},
-            "block": "seek-target"
+            "params": {
+              "which": "target"
+            },
+            "block": "seek"
           },
           {
             "id": "n11",
             "type": "action",
-            "params": {},
-            "block": "seek-objective"
+            "params": {
+              "which": "objective"
+            },
+            "block": "seek"
           }
         ]
       },
@@ -86,16 +105,11 @@
         "block": "fly-forward"
       },
       {
-        "id": "n13",
-        "type": "sequence",
+        "id": "n14",
+        "type": "condition",
         "params": {},
+        "block": "target-in-attack-range",
         "children": [
-          {
-            "id": "n14",
-            "type": "condition",
-            "params": {},
-            "block": "target-in-attack-range"
-          },
           {
             "id": "n15",
             "type": "action",
@@ -105,18 +119,13 @@
         ]
       },
       {
-        "id": "n16",
-        "type": "sequence",
-        "params": {},
+        "id": "n17",
+        "type": "condition",
+        "params": {
+          "distance": 26
+        },
+        "block": "distance-to-target-below",
         "children": [
-          {
-            "id": "n17",
-            "type": "condition",
-            "params": {
-              "distance": 26
-            },
-            "block": "distance-to-target-below"
-          },
           {
             "id": "n18",
             "type": "action",
@@ -148,22 +157,26 @@
     },
     "n5": {
       "x": 520,
+      "y": 520.48
+    },
+    "n22": {
+      "x": 520,
       "y": 280.24
+    },
+    "n23": {
+      "x": 520,
+      "y": 400.36
     },
     "n3": {
       "x": 290,
       "y": 160.12
     },
     "n8": {
-      "x": 750,
+      "x": 520,
       "y": 280.24
     },
     "n9": {
       "x": 750,
-      "y": 400.35999999999996
-    },
-    "n7": {
-      "x": 520,
       "y": 280.24
     },
     "n10": {
@@ -183,27 +196,19 @@
       "y": 400.36
     },
     "n14": {
-      "x": 520,
+      "x": 290,
       "y": 520.48
     },
     "n15": {
       "x": 520,
-      "y": 640.6
-    },
-    "n13": {
-      "x": 290,
       "y": 520.48
     },
     "n17": {
-      "x": 520,
+      "x": 290,
       "y": 640.6
     },
     "n18": {
       "x": 520,
-      "y": 760.72
-    },
-    "n16": {
-      "x": 290,
       "y": 640.6
     },
     "n19": {

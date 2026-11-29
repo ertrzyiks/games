@@ -17,12 +17,15 @@ import {
   ALTITUDE_MIN,
   ALTITUDE_MAX,
   LANE_HALF,
-  LANE_WIDTH,
+  ARENA_HALF_WIDTH,
   TURBO_SPEED_MULTIPLIER,
   ENEMY_ACE_STATS,
   LEVEL_UP_ATTACK_PER_LEVEL,
   LEVEL_UP_DEFENSE_PER_LEVEL,
   LEVEL_UP_SPEED_PER_LEVEL,
+  randomHeroSpawn,
+  COLLISION_BOUNCE_TURN_MS,
+  SHIP_ARCHETYPES,
 } from '../config.js'
 import { createHeroMesh, createPlayerShipMesh } from '../visuals.js'
 import { attachHealthBar } from '../healthbar.js'
@@ -72,7 +75,9 @@ export class Hero extends Unit {
       this.baseMaxHp = stats.hp
       this.cooldownReduction = 0
       this.goldGainBonus = 0
-      this.hasScanner = false
+      // Set by applyShipArchetype once shipPicker.js resolves — null
+      // (treated as a no-op/1x multiplier) until then.
+      this.shipArchetype = null
     } else {
       // Wando already has a dedicated HP bar in the HUD.
       attachHealthBar(this, 1.6)
@@ -80,15 +85,26 @@ export class Hero extends Unit {
     this.spawnPoint = new THREE.Vector3(spawnX, mesh.position.y, spawnZ)
     this.ability = HERO_ABILITY[role]
     this.lastAbilityAt = -Infinity
-    // Only meaningful for the player's hero (see ai.js's fireRocket/activateTurbo).
+    // Only meaningful for the player's hero (see ai.js's fireRocket/
+    // activateTurbo/activateShield).
     this.lastRocketAt = -Infinity
     this.lastTurboAt = -Infinity
     this.turboUntil = 0
+    this.lastShieldAt = -Infinity
     this.deadUntil = 0
     // Set by ai.js's bounceOffCollision when she rams something — briefly
     // locks out the gun/rocket (not turbo, not the role ability) until this
     // timestamp. See config.js's COLLISION_ATTACK_LOCKOUT_MS.
     this.actionLockedUntil = 0
+    // Also set by bounceOffCollision: a brief, smooth forced course
+    // correction that overrides her own steering input for
+    // COLLISION_BOUNCE_TURN_MS — see flyForward below. bounceStart stays
+    // in the past (now - COLLISION_BOUNCE_TURN_MS - 1) until a collision
+    // sets it, so flyForward's "is a bounce in progress" check is false by
+    // default without needing a separate flag.
+    this.bounceFromYaw = 0
+    this.bounceToYaw = 0
+    this.bounceStart = -Infinity
 
     // Piloting state — only meaningful for the player's hero (Wando), but
     // harmless to carry on every hero. yaw=0 faces -Z (an ally's "forward");
@@ -122,14 +138,23 @@ export class Hero extends Unit {
   }
 
   flyForward(dt, now) {
-    this.yaw += this.steer.x * STEER_TURN_RATE * dt
+    const bounceElapsed = now - this.bounceStart
+    if (bounceElapsed >= 0 && bounceElapsed < COLLISION_BOUNCE_TURN_MS) {
+      // A collision is smoothly steering her away from whatever she hit —
+      // overrides her own stick input for this brief window so the forced
+      // correction doesn't fight (or get instantly overwritten by) it.
+      const t = bounceElapsed / COLLISION_BOUNCE_TURN_MS
+      this.yaw = THREE.MathUtils.lerp(this.bounceFromYaw, this.bounceToYaw, t)
+    } else {
+      this.yaw += this.steer.x * STEER_TURN_RATE * dt
+    }
     this.pitch = clamp(this.pitch + this.steer.y * STEER_TURN_RATE * dt, -PITCH_LIMIT, PITCH_LIMIT)
 
     const speed = now < this.turboUntil ? this.speed * TURBO_SPEED_MULTIPLIER : this.speed
     const forward = this.getForwardVector()
     this.mesh.position.addScaledVector(forward, speed * dt)
 
-    const clampX = LANE_WIDTH * 3
+    const clampX = ARENA_HALF_WIDTH // the whole 3-lane playfield
     const clampZ = LANE_HALF * 1.1
     this.mesh.position.x = clamp(this.mesh.position.x, -clampX, clampX)
     this.mesh.position.y = clamp(this.mesh.position.y, ALTITUDE_MIN, ALTITUDE_MAX)
@@ -142,15 +167,43 @@ export class Hero extends Unit {
   // oddly — level/module bonuses always add onto the same fixed base
   // values, never onto whatever the previous recompute left behind.
   // `equippedModules` is World's { cannon, armor, engine, utility: [...] }.
+  // Applies a starting-ship archetype's stat multipliers (config.js's
+  // SHIP_ARCHETYPES, keyed by visuals.js family.id) — called once from
+  // main.js right after shipPicker.js resolves. Updates baseMaxHp
+  // directly (recomputeStats reads it, same as a module's bonusMaxHp
+  // would) and stashes the archetype for recomputeStats's attack/speed
+  // base to read too; callers must call recomputeStats again afterward to
+  // actually apply it.
+  applyShipArchetype(familyId) {
+    const arch = SHIP_ARCHETYPES[familyId]
+    if (!arch) return
+    this.shipArchetype = arch
+    this.baseMaxHp = HERO_STATS[HERO_ROLES.VANGUARD].hp * arch.hpMult
+  }
+
   recomputeStats(level, equippedModules) {
     const levelsGained = level - 1
-    let attack = WANDO_DAMAGE + levelsGained * LEVEL_UP_ATTACK_PER_LEVEL
+    // Only the *starting* point scales with the chosen ship archetype —
+    // per-level growth stays the same flat amount for everyone.
+    const arch = this.shipArchetype
+    let attack = WANDO_DAMAGE * (arch?.damageMult ?? 1) + levelsGained * LEVEL_UP_ATTACK_PER_LEVEL
     let defense = levelsGained * LEVEL_UP_DEFENSE_PER_LEVEL
-    let speed = WANDO_SPEED + levelsGained * LEVEL_UP_SPEED_PER_LEVEL
+    let speed = WANDO_SPEED * (arch?.speedMult ?? 1) + levelsGained * LEVEL_UP_SPEED_PER_LEVEL
     let bonusMaxHp = 0
     let cooldownReduction = 0
     let goldGainBonus = 0
-    let hasScanner = false
+    let fireRateReduction = 0
+
+    // Level-only values, before any module bonuses — the HUD's stats panel
+    // shows "base + bonus" (bonus = final value - this), so caps applied
+    // below are reflected in the bonus part.
+    this.baseStats = {
+      damage: attack,
+      defense: Math.min(0.75, defense),
+      speed,
+      attackIntervalMs: WANDO_ATTACK_INTERVAL_MS,
+      maxHp: this.baseMaxHp,
+    }
 
     const modules = [
       equippedModules.cannon,
@@ -166,7 +219,7 @@ export class Hero extends Unit {
       bonusMaxHp += mod.bonusMaxHp || 0
       cooldownReduction += mod.cooldownReduction || 0
       goldGainBonus += mod.goldGainBonus || 0
-      if (mod.enemyScanner) hasScanner = true
+      fireRateReduction += mod.fireRateReduction || 0
     }
 
     this.damage = attack
@@ -174,11 +227,24 @@ export class Hero extends Unit {
     this.speed = speed
     this.cooldownReduction = Math.min(0.75, cooldownReduction)
     this.goldGainBonus = goldGainBonus
-    this.hasScanner = hasScanner
+    // Cap so a stacked bonus can never shrink the interval anywhere near 0.
+    this.attackIntervalMs = WANDO_ATTACK_INTERVAL_MS * (1 - Math.min(0.75, fireRateReduction))
 
     const newMaxHp = this.baseMaxHp + bonusMaxHp
     this.hp += newMaxHp - this.maxHp // grow/shrink current HP by the same delta
     this.maxHp = newMaxHp
+  }
+
+  // The ace's mirror of recomputeStats above — same per-level growth rates
+  // (LEVEL_UP_ATTACK_PER_LEVEL/DEFENSE/SPEED) off its own base stats
+  // instead of Wando's, called from World.addAceXp on level-up. No modules
+  // (no shop for an AI to buy from) and, like the player's own level-up,
+  // no maxHp growth either — her max HP only ever grows from a module.
+  recomputeAceStats(level) {
+    const levelsGained = level - 1
+    this.damage = ENEMY_ACE_STATS.damage + levelsGained * LEVEL_UP_ATTACK_PER_LEVEL
+    this.defense = Math.min(0.75, levelsGained * LEVEL_UP_DEFENSE_PER_LEVEL)
+    this.speed = ENEMY_ACE_STATS.speed + levelsGained * LEVEL_UP_SPEED_PER_LEVEL
   }
 
   canUseAbility(now) {
@@ -231,10 +297,18 @@ export class Hero extends Unit {
     this.shield = 0
     this.alive = true
     this.mesh.visible = true
+    // Both Wando and the ace re-roll a fresh spawn point every time (see
+    // config.js's randomHeroSpawn) instead of returning to the same fixed
+    // spot — same rule for both sides, not a player-only perk.
+    if (this.isPlayer || this.isAce) {
+      const spot = randomHeroSpawn(this.team)
+      this.spawnPoint.set(spot.x, this.spawnPoint.y, spot.z)
+    }
     this.mesh.position.set(this.spawnPoint.x, this.spawnPoint.y, this.spawnPoint.z)
     this.yaw = this.team === TEAM.ALLY ? 0 : Math.PI
     this.pitch = 0
     this.turboUntil = 0
+    this.damageReductionUntil = 0
     this.actionLockedUntil = 0
     this.lastAttackAt = now
     this.lastAbilityAt = now

@@ -32,6 +32,32 @@ const ROCKET_MATERIAL = new THREE.MeshStandardMaterial({ color: 0xff6a00 })
 
 const AIM_LINE_MATERIAL = new THREE.LineBasicMaterial({ color: 0xff3b1f })
 
+// Shield (ai.js's activateShield) — a translucent bubble that wraps the
+// whole ship rather than tracking its exact silhouette, so it works for
+// any of visuals.js's SHIP_CHOICES families without per-model tuning.
+// Parented directly onto the hero's own mesh (see setShieldActive) so it
+// rides along with position/rotation for free, same trick as a health bar.
+const SHIELD_GEOMETRY = new THREE.SphereGeometry(1.7, 16, 12)
+const SHIELD_BASE_MATERIAL = new THREE.MeshBasicMaterial({
+  color: 0x9ecbff,
+  transparent: true,
+  opacity: 0.28,
+  side: THREE.DoubleSide,
+  depthWrite: false, // a solid bubble around the ship would otherwise occlude it instead of just tinting it
+})
+
+// Turbo (ai.js's activateTurbo) boost flame — small cone "exhaust" puffs
+// trailing from behind the ship while active, approximating engine
+// position from its own forward vector (offset back + out to each side)
+// rather than a per-model anchor point, for the same cross-family reason
+// as the shield above.
+const BOOST_FLAME_GEOMETRY = new THREE.ConeGeometry(0.14, 0.6, 6)
+const BOOST_FLAME_BASE_MATERIAL = new THREE.MeshBasicMaterial({ color: 0x7cc9ff, transparent: true, opacity: 0.85 })
+const BOOST_FLAME_INTERVAL_MS = 45
+const BOOST_FLAME_DURATION_MS = 220
+const BOOST_FLAME_SIDE_OFFSET = 0.45
+const BOOST_FLAME_BACK_OFFSET = 1.1
+
 // Visual feedback for an attack — every attack in the game routes through
 // here (see ai.js), not just the player's, so bot-vs-bot and creep fights
 // are legible too. Ranged units (attackRange > 4) get a small travelling
@@ -41,6 +67,9 @@ export function createEffectsSystem(scene) {
   const flashes = []
   const rockets = []
   const explosions = []
+  const shields = new Set() // meshes currently visible, pulsed every update()
+  const boosting = new Map() // hero -> timestamp of its last boost-flame spawn
+  const boostParticles = []
 
   function triggerAttackEffect(attacker, target) {
     if (attacker.attackRange > 4) {
@@ -60,6 +89,50 @@ export function createEffectsSystem(scene) {
   // projectile does, not instantly.
   function triggerStraightShot(attacker, endpoint, fromOverride, onImpact) {
     spawnProjectileTo(attacker, endpoint, fromOverride, onImpact)
+  }
+
+  // Toggles the shield bubble on `hero` (lazily creating it the first time
+  // any hero activates one, parented to hero.mesh so it never needs its
+  // own position updates). A per-hero cloned material, not the shared
+  // base one, so update()'s pulse can't make two simultaneously-shielded
+  // heroes flicker in lockstep off one shared opacity value.
+  function setShieldActive(hero, active) {
+    if (!hero._shieldMesh) {
+      const mesh = new THREE.Mesh(SHIELD_GEOMETRY, SHIELD_BASE_MATERIAL.clone())
+      mesh.visible = false
+      hero.mesh.add(mesh)
+      hero._shieldMesh = mesh
+    }
+    hero._shieldMesh.visible = active
+    if (active) shields.add(hero._shieldMesh)
+    else shields.delete(hero._shieldMesh)
+  }
+
+  // Starts/stops the periodic boost-flame emitter on `hero` — update()
+  // spawns a fresh puff from it every BOOST_FLAME_INTERVAL_MS while active.
+  function setBoosting(hero, active) {
+    if (active) {
+      if (!boosting.has(hero)) boosting.set(hero, 0)
+    } else {
+      boosting.delete(hero)
+    }
+  }
+
+  // One flame puff per side, right behind the hero along its own -forward
+  // axis — an approximation of "where the engines are" that works for any
+  // ship family (see BOOST_FLAME_* above) without per-model anchor data.
+  function spawnBoostFlame(hero) {
+    const forward = hero.getForwardVector ? hero.getForwardVector() : new THREE.Vector3(0, 0, -1)
+    const behind = hero.position.clone().addScaledVector(forward, -BOOST_FLAME_BACK_OFFSET)
+    const right = new THREE.Vector3().crossVectors(UP, forward).normalize()
+    const backward = forward.clone().negate()
+    for (const side of [-1, 1]) {
+      const mesh = new THREE.Mesh(BOOST_FLAME_GEOMETRY, BOOST_FLAME_BASE_MATERIAL.clone())
+      mesh.position.copy(behind).addScaledVector(right, side * BOOST_FLAME_SIDE_OFFSET)
+      mesh.quaternion.setFromUnitVectors(UP, backward) // cone tip trails away from the ship
+      scene.add(mesh)
+      boostParticles.push({ mesh, start: performance.now() })
+    }
   }
 
   function spawnProjectileTo(attacker, targetPoint, fromOverride, onImpact) {
@@ -186,12 +259,39 @@ export function createEffectsSystem(scene) {
         explosions.splice(i, 1)
       }
     }
+
+    // A slow shimmer rather than a static bubble — every currently-visible
+    // shield mesh pulses independently since each has its own cloned
+    // material (see setShieldActive).
+    for (const mesh of shields) {
+      mesh.material.opacity = 0.22 + 0.12 * Math.sin(now / 150)
+    }
+
+    for (const [hero, lastSpawn] of boosting) {
+      if (now - lastSpawn >= BOOST_FLAME_INTERVAL_MS) {
+        spawnBoostFlame(hero)
+        boosting.set(hero, now)
+      }
+    }
+    for (let i = boostParticles.length - 1; i >= 0; i--) {
+      const p = boostParticles[i]
+      const t = Math.min(1, (now - p.start) / BOOST_FLAME_DURATION_MS)
+      p.mesh.scale.setScalar(1 - t * 0.6)
+      p.mesh.material.opacity = 0.85 * (1 - t)
+      if (t >= 1) {
+        scene.remove(p.mesh)
+        p.mesh.material.dispose() // cloned per-particle, unlike the shared geometry
+        boostParticles.splice(i, 1)
+      }
+    }
   }
 
   return {
     triggerAttackEffect,
     triggerStraightShot,
     fireRocket,
+    setShieldActive,
+    setBoosting,
     startAimLine,
     updateAimLine,
     cancelAimLine,

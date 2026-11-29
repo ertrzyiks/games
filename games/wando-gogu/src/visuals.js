@@ -111,13 +111,107 @@ export function createRubbleMesh() {
   return group
 }
 
-export function createGround(laneLength, laneWidth) {
-  // Generous margin beyond Hero.flyForward's movement clamp (±laneWidth*3,
-  // ±laneHalf*1.1) so the camera — offset slightly ahead of the player's
-  // hero — never pokes past the ground's edge into empty background.
-  const geometry = new THREE.PlaneGeometry(laneWidth * 10, laneLength * 1.8)
+// `arenaWidth` = the playfield's full width (2 x ARENA_HALF_WIDTH). Generous
+// margin beyond Hero.flyForward's movement clamp (±ARENA_HALF_WIDTH,
+// ±laneHalf*1.1) so the camera — offset slightly ahead of the player's
+// hero — never pokes past the ground's edge into empty background.
+export function createGround(laneLength, arenaWidth) {
+  const geometry = new THREE.PlaneGeometry(arenaWidth * 1.6, laneLength * 1.8)
   const material = new THREE.MeshStandardMaterial({ color: 0x3f6b3a })
   const mesh = new THREE.Mesh(geometry, material)
   mesh.rotation.x = -Math.PI / 2
   return mesh
+}
+
+// A canvas-drawn pointy-top hex-grid of lines, tiled across the dome's UVs
+// (see createShopZoneDome) via RepeatWrapping — cheaper and simpler than
+// actually building a geodesic (icosahedron-dual) mesh of discrete hex
+// panels, and reads the same from the distance this is ever seen at.
+function createHexGridTexture() {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 128
+  const ctx = canvas.getContext('2d')
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)'
+  ctx.lineWidth = 2
+  const r = 24 // hex circumradius
+  const hexPath = (cx, cy) => {
+    ctx.beginPath()
+    for (let i = 0; i < 6; i++) {
+      const angle = (Math.PI / 3) * i + Math.PI / 6 // pointy-top
+      const x = cx + r * Math.cos(angle)
+      const y = cy + r * Math.sin(angle)
+      if (i === 0) ctx.moveTo(x, y)
+      else ctx.lineTo(x, y)
+    }
+    ctx.closePath()
+    ctx.stroke()
+  }
+  // One full tile is 2 columns x 2 rows of this offset hex grid — drawing
+  // a couple of extra rings around it means a hex that's cut off at one
+  // tile edge still has its other half drawn from the next copy over, so
+  // the repeat looks continuous instead of seamed.
+  const colStep = r * 1.5
+  const rowStep = r * Math.sqrt(3)
+  for (let row = -1; row <= 3; row++) {
+    for (let col = -1; col <= 3; col++) {
+      hexPath(col * colStep, row * rowStep + (col % 2 !== 0 ? rowStep / 2 : 0))
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.wrapS = THREE.RepeatWrapping
+  texture.wrapT = THREE.RepeatWrapping
+  texture.repeat.set(10, 4)
+  return texture
+}
+
+// Marks the shop's availability radius (config.js's SHOP_RADIUS, around a
+// team's own base — see World.isNearAllyBase) as a semi-transparent,
+// hex-patterned dome, so the player can see at a glance where to fly
+// instead of having to remember or guess the zone. thetaLength=PI/2 takes
+// just the sphere's upper half, so its flat circular rim sits at y=0 when
+// the mesh is positioned at the base.
+export function createShopZoneDome(radius) {
+  const geometry = new THREE.SphereGeometry(radius, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2)
+  const material = new THREE.MeshBasicMaterial({
+    map: createHexGridTexture(),
+    color: 0x5ad1ff,
+    transparent: true,
+    opacity: 0.35,
+    side: THREE.DoubleSide,
+    depthWrite: false, // a solid dome would otherwise occlude whatever's inside it, not just tint it
+  })
+  return new THREE.Mesh(geometry, material)
+}
+
+// Dirt paths marking the lanes on the grass: one strip per lane (LANE_X)
+// running between the two branch points, plus a crossroad in front of each
+// base where the side lanes branch off / rejoin (see
+// Creep.getAdvanceTarget), and the short stretch from each base to it.
+// Purely visual; drawn just above the ground (with polygonOffset) to avoid
+// z-fighting.
+export function createLanePaths(laneXs, laneLength, laneWidth, branchDist) {
+  const material = new THREE.MeshStandardMaterial({
+    color: 0x6b6046,
+    roughness: 1,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  })
+  const group = new THREE.Group()
+  const half = laneLength / 2
+  const strip = (x, z, w, d) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), material)
+    m.rotation.x = -Math.PI / 2
+    m.position.set(x, 0.02, z)
+    group.add(m)
+  }
+  const branchZ = half - branchDist
+  for (const x of laneXs) strip(x, 0, laneWidth, branchZ * 2 + laneWidth)
+  const spanX = Math.max(...laneXs) - Math.min(...laneXs) + laneWidth
+  const midX = (Math.max(...laneXs) + Math.min(...laneXs)) / 2
+  for (const side of [-1, 1]) {
+    strip(midX, side * branchZ, spanX, laneWidth) // crossroad
+    strip(0, side * (branchZ + branchDist / 2), laneWidth, branchDist) // base -> crossroad
+  }
+  return group
 }

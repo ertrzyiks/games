@@ -105,6 +105,74 @@ function addNode(blockId, x, y) {
   nodes.set(id, node)
   if (!rootId) rootId = id
   renderAll()
+  return id
+}
+
+function findParent(id) {
+  for (const node of nodes.values()) {
+    if (node.children.includes(id)) return node
+  }
+  return null
+}
+
+// Small floating menu (palette, grouped the same way as the sidebar one)
+// anchored under the clicked "+" button. Picking a block creates it and
+// splices it into `afterId`'s parent's children array right after `afterId`
+// — a quick way to grow a sequence/selector one step at a time without
+// dragging a fresh node in and then dragging its port onto the parent. A
+// root node has no parent to splice into, so it falls back to appending the
+// new node as the root's own child instead (only ever meaningful for a
+// composite root, which is all the default trees use).
+function openBlockPicker(e, afterId) {
+  e.stopPropagation()
+  document.querySelector('.block-picker')?.remove()
+  const menu = document.createElement('div')
+  menu.className = 'block-picker'
+  menu.style.cssText =
+    `position:fixed;left:${e.clientX}px;top:${e.clientY}px;z-index:1001;` +
+    'background:#0a0f17;border:1px solid #3a4356;border-radius:6px;padding:6px;' +
+    'max-height:60vh;overflow-y:auto;box-shadow:0 4px 12px rgba(0,0,0,0.4)'
+  for (const category of ['composite', 'condition', 'action']) {
+    const group = document.createElement('div')
+    group.style.cssText = 'font-size:10px;color:#8fa0b8;text-transform:uppercase;margin:4px 6px 2px'
+    group.textContent = category
+    menu.appendChild(group)
+    for (const block of BLOCK_CATALOG.filter((b) => b.kind === category)) {
+      const item = document.createElement('button')
+      item.className = 'palette-block'
+      item.style.cssText = 'display:block;width:100%;text-align:left;margin:2px 0'
+      item.textContent = block.label
+      item.addEventListener('click', () => {
+        insertAfter(afterId, block.id)
+        menu.remove()
+      })
+      menu.appendChild(item)
+    }
+  }
+  document.body.appendChild(menu)
+  const closeOnOutsideClick = (ev) => {
+    if (!menu.contains(ev.target)) {
+      menu.remove()
+      window.removeEventListener('pointerdown', closeOnOutsideClick)
+    }
+  }
+  window.addEventListener('pointerdown', closeOnOutsideClick)
+}
+
+function insertAfter(afterId, blockId) {
+  const afterNode = nodes.get(afterId)
+  if (!afterNode) return
+  const newId = addNode(blockId, afterNode.x, afterNode.y + 140)
+  const parent = findParent(afterId)
+  if (parent) {
+    const i = parent.children.indexOf(afterId)
+    parent.children.splice(i + 1, 0, newId)
+  } else if (afterNode.children) {
+    // afterId is the root (or otherwise parentless) — nothing to splice
+    // after, so just attach the new node as its child instead.
+    afterNode.children.push(newId)
+  }
+  renderAll()
 }
 
 // --- Tree <-> flat node map conversion ----------------------------------
@@ -166,7 +234,9 @@ function nodeToJson(id) {
   const isComposite = node.type === 'sequence' || node.type === 'selector' || node.type === 'all'
   const out = { id: node.id, type: node.type, params: node.params }
   if (!isComposite) out.block = node.block
-  if (isComposite) out.children = node.children.map(nodeToJson).filter(Boolean)
+  // A condition also carries a (single) child — see interpreter.js — not
+  // just composites.
+  if (isComposite || node.type === 'condition') out.children = node.children.map(nodeToJson).filter(Boolean)
   return out
 }
 
@@ -232,6 +302,15 @@ function renderNode(node) {
   delBtn.addEventListener('pointerdown', (e) => e.stopPropagation())
   delBtn.addEventListener('click', () => deleteSubtree(node.id))
   el.appendChild(delBtn)
+
+  const addBtn = document.createElement('button')
+  addBtn.className = 'delete-btn'
+  addBtn.style.cssText = 'right:22px;background:#3ddc73'
+  addBtn.textContent = '+'
+  addBtn.title = 'Insert a new node right after this one'
+  addBtn.addEventListener('pointerdown', (e) => e.stopPropagation())
+  addBtn.addEventListener('click', (e) => openBlockPicker(e, node.id))
+  el.appendChild(addBtn)
 
   if (node.id !== rootId) {
     const inPort = document.createElement('div')
@@ -345,7 +424,12 @@ function onDragEnd(e) {
         for (const node of nodes.values()) {
           node.children = node.children.filter((c) => c !== dragState.id)
         }
-        nodes.get(targetId).children.push(dragState.id)
+        const target = nodes.get(targetId)
+        // A condition only ever runs its first child (see
+        // interpreter.js) — replace rather than accumulate, so dropping
+        // a second node onto it doesn't silently create a dead one.
+        if (target.type === 'condition') target.children = []
+        target.children.push(dragState.id)
       }
     }
     renderAll()

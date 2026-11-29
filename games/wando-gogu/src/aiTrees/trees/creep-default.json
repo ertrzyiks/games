@@ -20,16 +20,11 @@
         "params": {},
         "children": [
           {
-            "id": "n4",
-            "type": "sequence",
+            "id": "n5",
+            "type": "condition",
             "params": {},
+            "block": "target-in-attack-range",
             "children": [
-              {
-                "id": "n5",
-                "type": "condition",
-                "params": {},
-                "block": "target-in-attack-range"
-              },
               {
                 "id": "n6",
                 "type": "action",
@@ -41,14 +36,18 @@
           {
             "id": "n7",
             "type": "action",
-            "params": {},
-            "block": "seek-target"
+            "params": {
+              "which": "target"
+            },
+            "block": "seek"
           },
           {
             "id": "n8",
             "type": "action",
-            "params": {},
-            "block": "seek-objective"
+            "params": {
+              "which": "objective"
+            },
+            "block": "seek"
           }
         ]
       }
@@ -60,15 +59,11 @@
       "y": 40
     },
     "n5": {
-      "x": 750,
+      "x": 520,
       "y": 160.12
     },
     "n6": {
       "x": 750,
-      "y": 280.24
-    },
-    "n4": {
-      "x": 520,
       "y": 160.12
     },
     "n7": {

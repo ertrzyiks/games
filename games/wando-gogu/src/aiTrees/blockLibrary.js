@@ -15,6 +15,7 @@ import { fireRocket, activateTurbo } from '../ai.js'
 
 export const STATUS = { SUCCESS: 'success', FAILURE: 'failure' }
 const bool = (ok) => (ok ? STATUS.SUCCESS : STATUS.FAILURE)
+const WORLD_UP = new THREE.Vector3(0, 1, 0)
 
 function moveToward(unit, dest, dt) {
   const dx = dest.x - unit.mesh.position.x
@@ -63,34 +64,57 @@ export const CONDITIONS = {
 }
 
 export const ACTIONS = {
-  // Acquire/target
+  // Acquire/target. `unitType` ('any' | 'hero' | 'creep' | 'tower' | 'base'
+  // | 'player') narrows which kind of enemy counts — 'player' replaces the
+  // old dedicated Acquire Player block, since it's just another filter on
+  // the same nearest-enemy scan rather than a different search.
   'acquire-nearest-enemy': (ctx, p) => {
-    ctx.target = ctx.world.nearestEnemyInRadius(ctx.unit, p.radius ?? 90)
+    ctx.target = ctx.world.nearestEnemyInRadius(ctx.unit, p.radius ?? 90, p.unitType)
     return bool(!!ctx.target)
-  },
-  'acquire-player': (ctx, p) => {
-    const player = ctx.world.heroes.find((h) => h.isPlayer && h.alive)
-    const inRange = player && ctx.unit.distanceTo(player) <= (p.radius ?? 90)
-    if (inRange) ctx.target = player
-    return bool(!!inRange)
   },
   // Movement — seekPosition picks the right locomotion for the unit (piloted
   // flyForward-steering vs. ground moveToward) so one block works for any
-  // unit type.
-  'seek-target': (ctx) => {
-    if (!ctx.target || !ctx.target.alive) return STATUS.FAILURE
-    seekPosition(ctx.unit, ctx.target.position, ctx.dt)
+  // unit type. `which` ('target' | 'objective') selects what to seek: the
+  // currently acquired target, or (replacing the old dedicated Seek
+  // Objective block) this unit's side's objective (the enemy base) when
+  // there's nothing else to chase.
+  //
+  // Seeking the target: a piloted unit (one with flyForward, e.g. the ace)
+  // that's already within attack range aims at a point beside the target
+  // (orbiting) instead of dead at its center. Its fly-forward never
+  // actually drops to zero speed, but steering straight at the target's
+  // exact position lets a fast, tight-turning flier collapse into looping
+  // almost in place right on top of it — which reads as "it stopped to
+  // shoot" even though it's technically still moving. Orbiting keeps it
+  // visibly circling instead.
+  //
+  // Ground units (creeps) skip this: moveToward already stops them cleanly
+  // once they're close enough (that's the intended "walk up and fight"
+  // behavior, not a bug to work around), and with a melee-sized attack
+  // range, sidestepping to an offset point before settling just reads as a
+  // pointless shuffle instead of closing straight in.
+  seek: (ctx, p) => {
+    const { unit, target, dt } = ctx
+    if ((p.which ?? 'target') === 'objective') {
+      const dest = unit.getAdvanceTarget ? unit.getAdvanceTarget() : null
+      if (dest) seekPosition(unit, dest, dt)
+      return STATUS.SUCCESS
+    }
+    if (!target || !target.alive) return STATUS.FAILURE
+    if (unit.flyForward && unit.distanceTo(target) <= unit.attackRange) {
+      const toTarget = new THREE.Vector3().subVectors(target.position, unit.position)
+      const tangent = new THREE.Vector3().crossVectors(WORLD_UP, toTarget).normalize()
+      const orbitPoint = target.position.clone().addScaledVector(tangent, unit.attackRange * 0.6)
+      seekPosition(unit, orbitPoint, dt)
+    } else {
+      seekPosition(unit, target.position, dt)
+    }
     return STATUS.SUCCESS
   },
   'flee-target': (ctx, p) => {
     if (!ctx.target || !ctx.target.alive) return STATUS.FAILURE
     const away = new THREE.Vector3().subVectors(ctx.unit.position, ctx.target.position).normalize()
     seekPosition(ctx.unit, ctx.unit.position.clone().addScaledVector(away, p.distance ?? 20), ctx.dt)
-    return STATUS.SUCCESS
-  },
-  'seek-objective': (ctx) => {
-    const dest = ctx.unit.getAdvanceTarget ? ctx.unit.getAdvanceTarget() : null
-    if (dest) seekPosition(ctx.unit, dest, ctx.dt)
     return STATUS.SUCCESS
   },
   // Piloted units (anyone with flyForward, e.g. the ace) only actually move
@@ -237,22 +261,18 @@ export const BLOCK_CATALOG = [
     id: 'acquire-nearest-enemy',
     kind: 'action',
     label: 'Acquire Nearest Enemy',
-    description: 'Sets the current target to the nearest living enemy unit of any kind (hero, creep, tower, or base) within the given radius. Fails (leaves the target unset) if nothing is found.',
-    params: [{ key: 'radius', type: 'number', default: 90 }],
+    description: 'Sets the current target to the nearest living enemy within the given radius, optionally narrowed to one kind (e.g. "player" to only ever target the player\'s hero). Fails (leaves the target unset) if nothing matching is found.',
+    params: [
+      { key: 'radius', type: 'number', default: 90 },
+      { key: 'unitType', type: 'select', options: ['any', 'player', 'hero', 'creep', 'tower', 'base'], default: 'any' },
+    ],
   },
   {
-    id: 'acquire-player',
+    id: 'seek',
     kind: 'action',
-    label: 'Acquire Player',
-    description: 'Sets the current target to the player’s hero if she’s alive and within the given radius. Fails otherwise, leaving the target unset.',
-    params: [{ key: 'radius', type: 'number', default: 90 }],
-  },
-  {
-    id: 'seek-target',
-    kind: 'action',
-    label: 'Seek Target',
-    description: 'Moves/steers this unit toward the current target — flying units turn toward it (an actual move happens on the next Fly Forward), ground units walk straight at it. Fails if there’s no current target.',
-    params: [],
+    label: 'Seek',
+    description: 'Moves/steers this unit toward either the current target or its side\'s objective (the enemy base), chosen by "which". Seeking the target fails if there is none; seeking the objective always succeeds. Flying units turn toward the destination (an actual move happens on the next Fly Forward); ground units walk straight at it.',
+    params: [{ key: 'which', type: 'select', options: ['target', 'objective'], default: 'target' }],
   },
   {
     id: 'flee-target',
@@ -260,13 +280,6 @@ export const BLOCK_CATALOG = [
     label: 'Flee Target',
     description: 'Moves/steers this unit away from the current target, toward a point the given distance beyond it on the opposite side. Fails if there’s no current target.',
     params: [{ key: 'distance', type: 'number', default: 20 }],
-  },
-  {
-    id: 'seek-objective',
-    kind: 'action',
-    label: 'Seek Objective',
-    description: 'Moves/steers this unit toward its side’s objective (the enemy base) — the usual fallback when nothing else to chase was found. Always succeeds.',
-    params: [],
   },
   {
     id: 'fly-forward',

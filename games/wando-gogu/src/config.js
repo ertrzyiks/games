@@ -16,19 +16,50 @@ export const TEAM_COLOR = {
 // further apart — everything else downstream (ground size, hero movement
 // clamp, creep spawn points) derives proportionally from these constants,
 // so lengthening the lane is the one change needed.
-export const LANE_LENGTH = 220
+// 2026-11-29: three parallel lanes instead of one, and a bigger arena
+// (220 -> 300 long). Each side keeps a single base at x=0; the side lanes
+// branch off/rejoin near the bases (see Creep.getAdvanceTarget).
+export const LANE_LENGTH = 300
 export const LANE_HALF = LANE_LENGTH / 2
 export const LANE_WIDTH = 16
+// Lane center lines, left to right as seen from the ally side (the chase
+// camera looks toward -Z, so +X is screen-right). Index = lane id.
+export const LANE_X = [-70, 0, 70]
+// How far out from each base the side lanes branch off / rejoin the base.
+export const LANE_BRANCH_DIST = 30
+// Playfield half-width — the player's sideways flight clamp and the
+// ground's size derive from it.
+export const ARENA_HALF_WIDTH = 110
 
 export const BASE_Z = {
   [TEAM.ALLY]: LANE_HALF,
   [TEAM.ENEMY]: -LANE_HALF,
 }
 
-// Two towers per side, spaced along their half of the lane.
+// Either hero's spawn/respawn point — offset forward from its own base,
+// randomized sideways (and a little in depth) each time instead of a fixed
+// point dead-center on the lane axis, directly in front of whichever tower
+// sits down that same line. Originally Wando-only; now also used for the
+// ace's own spawn/respawn (see Hero.respawn), on the same "same rules for
+// both" basis as its XP/level progression. See Hero.respawn, which calls
+// this again on every respawn, not just the very first spawn.
+export const WANDO_SPAWN_X_SPREAD = LANE_WIDTH * 2 // +/- 16
+export const WANDO_SPAWN_FORWARD_MIN = 5
+export const WANDO_SPAWN_FORWARD_MAX = 11
+export function randomHeroSpawn(team) {
+  const baseZ = BASE_Z[team]
+  const forward = WANDO_SPAWN_FORWARD_MIN + Math.random() * (WANDO_SPAWN_FORWARD_MAX - WANDO_SPAWN_FORWARD_MIN)
+  return {
+    x: (Math.random() - 0.5) * WANDO_SPAWN_X_SPREAD,
+    z: baseZ - Math.sign(baseZ) * forward,
+  }
+}
+
+// Two towers per lane per side (6 per side), spaced along each side's half
+// of the lane: [nearBase, nearMid].
 export const TOWER_Z = {
-  [TEAM.ALLY]: [LANE_HALF - 40, LANE_HALF - 85],
-  [TEAM.ENEMY]: [-LANE_HALF + 40, -LANE_HALF + 85],
+  [TEAM.ALLY]: [LANE_HALF - 50, LANE_HALF - 110],
+  [TEAM.ENEMY]: [-LANE_HALF + 50, -LANE_HALF + 110],
 }
 
 export const ADVANCE_DIR = {
@@ -110,8 +141,12 @@ export const FIRE_RAY_SPREAD = 0.05
 // both the gun and the rocket (ai.js's manualAttack/fireRocket). Doubled
 // 36 -> 72 so enemies can be engaged from much further out.
 export const WANDO_ATTACK_RANGE = 72
-// Machine-gun fire rate — overrides the Vanguard role's slow melee cadence.
-export const WANDO_ATTACK_INTERVAL_MS = 150
+// 2026-11-29: slowed from 150 to 350 — she starts noticeably less of a
+// machine gun now; getting back toward that original snappy rate is gated
+// behind the Rapid Loader utility module instead (see MODULE_CATALOG's
+// fireRateReduction, applied in Hero.recomputeStats), so fire rate becomes
+// a real progression choice rather than a given from the start.
+export const WANDO_ATTACK_INTERVAL_MS = 350
 // A dedicated twin parallel stream instead of a single shot — see ai.js's
 // manualAttack. Per-shot damage was raised to 24 on 2026-11-25 ("faster/
 // harder-hitting Wando"); reduced back down since a direct twin-stream hit
@@ -125,6 +160,21 @@ export const WANDO_STREAM_OFFSET = 1.1
 // Faster than the generic Vanguard bot speed — she's the player's ship, not
 // a ground-based mirror-match hero.
 export const WANDO_SPEED = 10
+
+// Starting-ship archetypes — picked once at match start (shipPicker.js),
+// keyed by visuals.js's SHIP_CHOICES family.id. Hero.applyShipArchetype
+// applies these as straight multipliers on top of the normal Vanguard
+// baseline (WANDO_DAMAGE/SPEED, HERO_STATS.VANGUARD.hp) rather than
+// replacing recomputeStats's output directly, so level growth and modules
+// still layer on top the same way no matter which was picked. Per-level
+// growth itself (LEVEL_UP_*_PER_LEVEL) stays flat for every archetype —
+// only the *starting* point differs, matching the ask.
+export const SHIP_ARCHETYPES = {
+  sleek: { name: 'Interceptor', speedMult: 1.4, hpMult: 0.7, damageMult: 0.9 }, // fast, fragile
+  armor: { name: 'Gunship', speedMult: 0.7, hpMult: 1.45, damageMult: 1.0 }, // slow, bulky
+  drone: { name: 'Striker', speedMult: 1.0, hpMult: 1.0, damageMult: 1.5 }, // middle speed, high damage
+}
+
 // Flying into any enemy unit, creep, tower, or base is a real collision,
 // not just the normal attack-range damage trade every other unit resolves
 // at range — see ai.js's aiStep. Bounces her off (deflects her heading
@@ -138,33 +188,65 @@ export const WANDO_SPEED = 10
 export const WANDO_COLLISION_RADIUS = 2.2
 export const COLLISION_BOUNCE_KNOCKBACK = 4
 export const COLLISION_ATTACK_LOCKOUT_MS = 1000
+// 2026-11-29: the heading change on a bounce used to snap instantly to
+// face directly away from whatever she hit — up to a ~180 degree flip in a
+// single frame, reading as a teleport/glitch rather than a bounce. Now a
+// small, fixed turn (picking whichever of left/right is the shorter way
+// toward "away") eased in smoothly over COLLISION_BOUNCE_TURN_MS instead —
+// see Hero.flyForward, which lerps yaw from bounceFromYaw to bounceToYaw
+// over this window, overriding her own steering input for just that long.
+export const COLLISION_BOUNCE_TURN_DEG = 25
+export const COLLISION_BOUNCE_TURN_MS = 450
 export const ALTITUDE_MIN = 1
 export const ALTITUDE_MAX = 28
 
 export const CREEP_STATS = { hp: 55, damage: 9, attackRange: 2, attackIntervalMs: 1000, speed: 4.5 }
+// Minimum center-to-center distance between two creeps — see
+// World._separateCreeps. Creeps are a 0.9-wide box, so 0.55 each (1.1
+// total) leaves them just touching rather than visibly overlapping.
+export const CREEP_SEPARATION_RADIUS = 0.55
 // 2026-11-28: bigger, more frequent waves ("more mobs") — bumped again (was
 // 6/10000ms, before that 3/15000ms) now that spawns also come from towers,
-// not just the base (see World.js's _randomCreepSpawnZ), spreading the
+// not just the base (see World.js's _randomCreepSpawnPoint), spreading the
 // bigger waves across more points on the map instead of bunching them all
-// at one spawn.
-export const CREEP_WAVE_SIZE = 10
+// at one spawn. 2026-11-29: 10 -> 12 with three lanes, split evenly (4 per
+// lane, see World.js's wave spawner).
+export const CREEP_WAVE_SIZE = 12
 export const CREEP_WAVE_INTERVAL_MS = 8000
 export const CREEP_SPAWN_STAGGER_MS = 400
 
-// Towers telegraph before firing (TOWER_AIM_MS) so a shot is dodgeable, not
-// instant — see .scratch/wando-gogu-arts/issues/04-towers-base.md.
+// Towers telegraph before firing (tower-default.json's aimMs, currently
+// 600ms — see aiTrees/blockLibrary.js's 'tower-telegraph-attack') so a shot
+// is dodgeable, not instant — see
+// .scratch/wando-gogu-arts/issues/04-towers-base.md.
 // attackIntervalMs is Unit.canAttack's normal cooldown gate, checked against
 // lastAttackAt (set at the moment of firing, i.e. right after the aim phase
 // ends) before a tower may start a *new* aim phase — so the real shot-to-
-// shot cadence is TOWER_AIM_MS + attackIntervalMs, not attackIntervalMs
-// alone. Lowered from 3800 to 2300 (cadence 5800ms -> 4300ms) so towers
-// re-engage noticeably sooner after firing — staying in range unsupported
-// is genuinely dangerous, pushing the player to use creep waves as cover
-// (the tower targets the nearest enemy, so standing amid your own creeps
-// usually means they draw its attention instead of you).
-export const TOWER_AIM_MS = 2000
-export const TOWER_STATS = { hp: 700, damage: 70, attackRange: 14, attackIntervalMs: 2300 }
-export const BASE_STATS = { hp: 1400, damage: 18, attackRange: 10, attackIntervalMs: 700 }
+// shot cadence is aimMs + attackIntervalMs, not attackIntervalMs alone.
+// 2026-11-28: damage more than doubled (70 -> 180) and aimMs cut from 2000
+// to 600 — towers were too easy to stand in front of; now a shot lands
+// fast enough to punish lingering and hits hard enough that tanking one
+// unsupported is a real mistake, not a shrug.
+// 2026-11-29: hp raised (700 -> 1100, 1400 -> 2200) alongside the tower
+// damage/aimMs buff above — more damage and a faster shot made towers hit
+// much harder, so they needed more HP too or a committed push could just
+// burst one down before it got to use that extra bite.
+// 2026-11-29: range and fire rate both raised again (14 -> 20, 2300ms ->
+// 1400ms cadence) — towers should threaten a real zone around themselves,
+// not just whoever's standing right on top of them, and re-engage faster.
+export const TOWER_STATS = { hp: 1100, damage: 180, attackRange: 20, attackIntervalMs: 1400 }
+// 2026-11-29: damage raised way past towers (18 -> 350) — the base is the
+// last line of defense, so it should hit far harder than anything in
+// front of it, not softer. Its faster cadence (attackIntervalMs below,
+// vs. the tower's 1400) on top of that makes diving it unsupported a real
+// gamble, not a formality.
+export const BASE_STATS = { hp: 2200, damage: 350, attackRange: 10, attackIntervalMs: 700 }
+// The tower nearer a team's own base takes much less damage while the one
+// in front of it (nearer mid, same lane) still stands — can't be sniped/
+// backdoored past an intact front line. See Tower's guardedBy (set in
+// main.js's tower-creation loop) and Unit.takeDamage. Not full immunity —
+// a determined, sustained push still works, just far slower.
+export const TOWER_PROTECTED_DAMAGE_REDUCTION = 0.75
 
 // Economy — gold for destroying enemy structures/units, spent in the shop
 // (module costs 150-350). Towers and the enemy ace are big, rare kills and
@@ -200,6 +282,15 @@ export const TURBO_DURATION_MS = 3000
 export const TURBO_SPEED_MULTIPLIER = 1.8
 export const TURBO_COOLDOWN_MS = 10000
 
+// Wando's third special action: a temporary damage-reduction shield — see
+// Unit.takeDamage, which halves (1 - SHIELD_DAMAGE_REDUCTION) any damage
+// she takes while active. Distinct from the Guard Up role ability's flat
+// HP-absorption `shield` pool — this is a multiplier that just expires,
+// not a pool that gets consumed.
+export const SHIELD_DURATION_MS = 3000
+export const SHIELD_DAMAGE_REDUCTION = 0.5
+export const SHIELD_COOLDOWN_MS = 12000
+
 // Player progression — XP, levels, stat growth, and modules. Only Wando
 // ever levels up or equips modules; bot heroes/the ace are untouched.
 // XP awarded on the same last-hit-by-the-player rule as gold (World.js's
@@ -208,16 +299,29 @@ export const TURBO_COOLDOWN_MS = 10000
 export const XP_FOR_CREEP_KILL = 15
 export const XP_FOR_TOWER_KILL = 400
 export const XP_FOR_ACE_KILL = 400
-export const MAX_LEVEL = 15
+// 2026-11-29: lowered from 15 — each level now hands out an ability point
+// (see ABILITY_IDS/ABILITY_MAX_TIER below) instead of levels themselves
+// auto-unlocking rocket/turbo/shield at fixed thresholds, and 10 levels
+// (levelsGained 1-9, 9 points total) lines up exactly with maxing all 3
+// special attacks (3 abilities x 3 tiers = 9 points).
+export const MAX_LEVEL = 10
 // Cumulative XP needed to go from `level` to `level + 1`.
 export function xpForLevel(level) {
   return level * 100
 }
 
-// Special attacks aren't available from the start — each unlocks at a
-// level, reinforcing that leveling up matters immediately.
-export const ROCKET_UNLOCK_LEVEL = 3
-export const TURBO_UNLOCK_LEVEL = 6
+// Special attacks no longer auto-unlock at a fixed level — see
+// World.addXp (grants ABILITY_POINTS_PER_LEVEL on every level-up) and
+// World.spendAbilityPoint (the shop's new Abilities tab spends one to
+// raise an ability from locked (tier 0) up through tier ABILITY_MAX_TIER).
+// Tier 1 just unlocks the ability at its base cooldown; each tier after
+// that also cuts the cooldown further (see main.js's effectiveXCooldown
+// helpers) — index 0 is unused (an ability at tier 0 can't be used at
+// all, regardless of what multiplier would sit there).
+export const ABILITY_IDS = ['rocket', 'turbo', 'shield']
+export const ABILITY_MAX_TIER = 3
+export const ABILITY_TIER_COOLDOWN_MULT = [1, 1, 0.8, 0.6]
+export const ABILITY_POINTS_PER_LEVEL = 1
 
 // Small stat growth per level, independent of modules — attack adds flat
 // damage, defense is a flat damage-reduction fraction (see Unit.takeDamage),
@@ -234,6 +338,9 @@ export const MODULE_SLOT = {
   ARMOR: 'armor',
   ENGINE: 'engine',
   UTILITY: 'utility',
+  // Not a real slot: one-shot items used up on purchase (never equipped,
+  // can be bought again) — see World.buyModule.
+  CONSUMABLE: 'consumable',
 }
 export const UTILITY_SLOT_COUNT = 3
 
@@ -251,18 +358,18 @@ export const MODULE_CATALOG = [
   { id: 'utility_cooldown', name: 'Cooldown Coil', slot: MODULE_SLOT.UTILITY, cost: 200, cooldownReduction: 0.2 },
   { id: 'utility_hullpatch', name: 'Hull Patch Kit', slot: MODULE_SLOT.UTILITY, cost: 200, bonusMaxHp: 40 },
   { id: 'utility_scanner', name: 'Salvage Scanner', slot: MODULE_SLOT.UTILITY, cost: 200, goldGainBonus: 0.25 },
-  {
-    id: 'utility_threat_scanner',
-    name: 'Threat Scanner',
-    slot: MODULE_SLOT.UTILITY,
-    cost: 250,
-    enemyScanner: true,
-    desc: 'Marks enemies on screen with [ ]',
-  },
+  // Claws back some of the fire rate WANDO_ATTACK_INTERVAL_MS gave up as
+  // the starting baseline — see Hero.recomputeStats.
+  { id: 'utility_rapidfire', name: 'Rapid Loader', slot: MODULE_SLOT.UTILITY, cost: 200, fireRateReduction: 0.4 },
+  // Consumable: grants `xp` instantly on purchase (World.addXp, so it can
+  // level her up on the spot). Gold-for-XP at a worse rate than fighting —
+  // a tower kill pays 300g AND 400 XP.
+  { id: 'tome_xp', name: 'Tome of Experience', slot: MODULE_SLOT.CONSUMABLE, cost: 200, xp: 250 },
 ]
 
-// Threat Scanner — enemies within this distance of Wando get a [ ] bracket
-// drawn around them on screen (main.js projects them, hud.js draws them).
+// Threat Scanner — a default feature of every aircraft, not a shop module:
+// enemy heroes within this distance of Wando get a [ ] bracket drawn around
+// them on screen (main.js projects them, hud.js draws them).
 export const SCANNER_RANGE = 140
 
 // How close to her own base the player needs to be for the shop to open.
