@@ -196,7 +196,9 @@ let wasAlive = true
 
 function startCrash(now) {
   wando.mesh.visible = true
-  wando.mesh.rotation.set(0, wando.yaw, 0)
+  // Same nose-along-heading convention as Hero.faceForward, level; YXZ so
+  // the nose-dive below pitches about the ship's own wing axis.
+  wando.mesh.rotation.set(0, -wando.yaw, 0, 'YXZ')
   crash = { phase: 'falling', fallStart: now, startY: wando.position.y }
 }
 
@@ -271,8 +273,7 @@ function animate() {
     // Visible third-person ship: orient it to face its actual travel
     // direction, not just translate, so it reads as flying rather than
     // sliding — see .scratch/wando-gogu-arts/issues/06-controls-camera.md.
-    const forward = wando.getForwardVector()
-    wando.mesh.lookAt(wando.position.clone().add(forward))
+    wando.faceForward() // nose along the flight direction (see Hero.js)
   }
 
   if (wando.alive || crash?.phase === 'falling') {

@@ -110,6 +110,16 @@ export class Hero extends Unit {
   // reverses. Pitch/yaw hold wherever you leave them (pure trim — releasing
   // the stick does not level the ship out), per the 2026-11-25 correction in
   // .scratch/wando-gogu-arts/issues/06-controls-camera.md.
+  // Points the ship model along its flight direction. Models are built nose
+  // toward local -Z; with getForwardVector's convention (yaw 0 = -Z, positive
+  // yaw = toward +X, positive pitch = up), Euler (pitch, -yaw, 0) in YXZ
+  // order (yaw first, then pitch about the ship's own wing axis) lands the
+  // nose exactly on getForwardVector(). Note Object3D.lookAt can't be used
+  // for this: for non-camera objects it aims local +Z, i.e. the tail.
+  faceForward() {
+    this.mesh.rotation.set(this.pitch, -this.yaw, 0, 'YXZ')
+  }
+
   flyForward(dt, now) {
     this.yaw += this.steer.x * STEER_TURN_RATE * dt
     this.pitch = clamp(this.pitch + this.steer.y * STEER_TURN_RATE * dt, -PITCH_LIMIT, PITCH_LIMIT)
@@ -123,6 +133,7 @@ export class Hero extends Unit {
     this.mesh.position.x = clamp(this.mesh.position.x, -clampX, clampX)
     this.mesh.position.y = clamp(this.mesh.position.y, ALTITUDE_MIN, ALTITUDE_MAX)
     this.mesh.position.z = clamp(this.mesh.position.z, -clampZ, clampZ)
+    this.faceForward()
   }
 
   // Player only. Recomputed from scratch (not incrementally adjusted) every
