@@ -250,6 +250,15 @@ export const MODULE_CATALOG = [
 // How close to her own base the player needs to be for the shop to open.
 export const SHOP_RADIUS = 22
 
+// Assist rewards: when an enemy mob or tower is destroyed by someone else
+// (an ally mob/tower) while the player is alive within NEARBY_KILL_RADIUS
+// of it (ground distance, so altitude doesn't matter), she still gets
+// NEARBY_KILL_SHARE of its XP — and, for towers only, the same share of its
+// gold. Killing blows by the player herself still pay in full. See
+// World.js's awardXp/awardGold.
+export const NEARBY_KILL_RADIUS = 30
+export const NEARBY_KILL_SHARE = 0.5
+
 // Event log — stored entries capped here (World.js's _logKill); the HUD
 // only ever displays the last handful anyway (see hud.js's MAX_LOG_LINES).
 export const MAX_LOG_ENTRIES = 50

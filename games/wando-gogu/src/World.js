@@ -15,6 +15,8 @@ import {
   XP_FOR_CREEP_KILL,
   XP_FOR_TOWER_KILL,
   XP_FOR_ACE_KILL,
+  NEARBY_KILL_RADIUS,
+  NEARBY_KILL_SHARE,
   MAX_LEVEL,
   xpForLevel,
   MODULE_CATALOG,
@@ -89,8 +91,8 @@ export class World {
   // — this just adds the visual: swap the tower out for a rubble pile
   // instead of leaving a dead-but-still-standing tower, plus gold.
   _onTowerDestroyed(tower) {
-    this.awardGold(tower, GOLD_FOR_TOWER_KILL)
-    this.awardXp(tower, XP_FOR_TOWER_KILL)
+    this.awardGold(tower, GOLD_FOR_TOWER_KILL, NEARBY_KILL_SHARE)
+    this.awardXp(tower, XP_FOR_TOWER_KILL, NEARBY_KILL_SHARE)
     this.effects.cancelAimLine(tower) // in case it died mid-telegraph
     // A dead tower's tree never runs again (runTree skips !alive units), so
     // without this aimTarget would stay frozen on whoever it last targeted
@@ -108,22 +110,39 @@ export class World {
     this.scene.add(rubble)
   }
 
-  // Gold only counts if the player's own hero landed the killing blow — not
-  // kills by bot allies or towers — per
-  // .scratch/wando-gogu-arts/issues/04-towers-base.md. A Salvage Scanner
-  // utility module boosts the amount (goldGainBonus).
-  awardGold(unit, amount) {
-    const killer = unit.lastDamagedBy
-    if (unit.team === TEAM.ENEMY && killer?.isPlayer) {
-      this.gold += Math.round(amount * (1 + (killer.goldGainBonus || 0)))
-    }
+  // Rewards for a destroyed enemy unit. Full `amount` if the player's own
+  // hero landed the killing blow (per
+  // .scratch/wando-gogu-arts/issues/04-towers-base.md); otherwise
+  // `nearbyShare` of it (0 = none) if she's alive within NEARBY_KILL_RADIUS
+  // of the unit — an assist for being in the fight when an ally mob/tower
+  // finished it. Callers pick the share per reward (mobs: XP only; towers:
+  // XP and gold). A Salvage Scanner utility module boosts gold
+  // (goldGainBonus) either way.
+  _rewardFraction(unit, nearbyShare) {
+    if (unit.team !== TEAM.ENEMY) return 0
+    if (unit.lastDamagedBy?.isPlayer) return 1
+    return nearbyShare > 0 && this._playerNear(unit) ? nearbyShare : 0
   }
 
-  // Same last-hit-by-the-player rule as gold. See config.js's XP_FOR_*.
-  awardXp(unit, amount) {
-    if (unit.team === TEAM.ENEMY && unit.lastDamagedBy?.isPlayer) {
-      this.addXp(amount)
-    }
+  _playerNear(unit) {
+    const player = this.heroes.find((h) => h.isPlayer)
+    if (!player?.alive) return false
+    const dx = player.position.x - unit.position.x
+    const dz = player.position.z - unit.position.z
+    return dx * dx + dz * dz <= NEARBY_KILL_RADIUS * NEARBY_KILL_RADIUS
+  }
+
+  awardGold(unit, amount, nearbyShare = 0) {
+    const fraction = this._rewardFraction(unit, nearbyShare)
+    if (fraction === 0) return
+    const player = this.heroes.find((h) => h.isPlayer)
+    this.gold += Math.round(amount * fraction * (1 + (player?.goldGainBonus || 0)))
+  }
+
+  // See config.js's XP_FOR_*.
+  awardXp(unit, amount, nearbyShare = 0) {
+    const fraction = this._rewardFraction(unit, nearbyShare)
+    if (fraction > 0) this.addXp(Math.round(amount * fraction))
   }
 
   addXp(amount) {
@@ -311,7 +330,7 @@ export class World {
     const creep = new Creep(team, laneX, spawnZ)
     creep.onDeath = () => {
       this.awardGold(creep, GOLD_FOR_CREEP_KILL)
-      this.awardXp(creep, XP_FOR_CREEP_KILL)
+      this.awardXp(creep, XP_FOR_CREEP_KILL, NEARBY_KILL_SHARE) // assists: XP only, no gold
       this._logKill(creep)
     }
     this.creeps.push(creep)
