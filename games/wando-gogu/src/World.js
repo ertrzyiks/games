@@ -17,6 +17,8 @@ import {
   XP_FOR_TOWER_KILL,
   XP_FOR_ACE_KILL,
   GOLD_FOR_ACE_KILL,
+  GOLD_FOR_HERO_KILL,
+  XP_FOR_HERO_KILL,
   NEARBY_KILL_RADIUS,
   NEARBY_KILL_SHARE,
   MAX_LEVEL,
@@ -123,15 +125,15 @@ export class World {
     this.scene.add(hero.mesh)
     hero.onDeath = () => {
       const goldBefore = this.gold
-      // Symmetric: killing the opposing hero is worth the same XP_FOR_ACE_KILL
-      // either way (no gold for the ace — it has no shop to spend it in).
-      if (hero.isAce) {
-        this.awardGold(hero, GOLD_FOR_ACE_KILL)
-        this.awardXp(hero, XP_FOR_ACE_KILL)
-      }
-      if (hero.isPlayer) {
-        this.awardAceXp(hero, XP_FOR_ACE_KILL)
-      }
+      // Every enemy hero pays out, not just the ace — the outer-lane bot
+      // heroes are worth less (GOLD/XP_FOR_HERO_KILL). Symmetric for the
+      // ace's XP: killing the player is worth XP_FOR_ACE_KILL, an ally bot
+      // XP_FOR_HERO_KILL (no gold for the ace — it has no shop). awardGold/
+      // awardXp/awardAceXp already ignore same-team deaths.
+      const isMainHero = hero.isAce || hero.isPlayer
+      this.awardGold(hero, isMainHero ? GOLD_FOR_ACE_KILL : GOLD_FOR_HERO_KILL)
+      this.awardXp(hero, isMainHero ? XP_FOR_ACE_KILL : XP_FOR_HERO_KILL)
+      this.awardAceXp(hero, isMainHero ? XP_FOR_ACE_KILL : XP_FOR_HERO_KILL)
       this._logKill(hero, this.gold - goldBefore)
     }
   }

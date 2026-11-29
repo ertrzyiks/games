@@ -11,7 +11,7 @@
 // can never drift apart — the catalog IS the source of truth for what
 // exists; CONDITIONS/ACTIONS just supply the implementation per id.
 import * as THREE from 'three'
-import { fireRocket, activateTurbo } from '../ai.js'
+import { fireRocket, activateTurbo, steerToward } from '../ai.js'
 
 export const STATUS = { SUCCESS: 'success', FAILURE: 'failure' }
 const bool = (ok) => (ok ? STATUS.SUCCESS : STATUS.FAILURE)
@@ -26,18 +26,6 @@ function moveToward(unit, dest, dt) {
   const step = Math.min(dist, unit.speed * dt)
   unit.mesh.position.x += (dx / dist) * step
   unit.mesh.position.z += (dz / dist) * step
-}
-
-function steerToward(unit, targetPos, gain = 2.5) {
-  const dx = targetPos.x - unit.position.x
-  const dz = targetPos.z - unit.position.z
-  const dy = targetPos.y - unit.position.y
-  const PITCH_LIMIT = 0.6
-  const desiredYaw = Math.atan2(dx, -dz)
-  const desiredPitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, Math.atan2(dy, Math.hypot(dx, dz))))
-  const normalizeAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a))
-  unit.steer.x = Math.max(-1, Math.min(1, normalizeAngle(desiredYaw - unit.yaw) * gain))
-  unit.steer.y = Math.max(-1, Math.min(1, (desiredPitch - unit.pitch) * gain))
 }
 
 function seekPosition(unit, pos, dt) {

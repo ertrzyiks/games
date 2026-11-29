@@ -26,6 +26,8 @@ import {
   randomHeroSpawn,
   COLLISION_BOUNCE_TURN_MS,
   SHIP_ARCHETYPES,
+  BOT_HERO_MIN_SPEED,
+  BOT_HERO_MIN_ATTACK_RANGE,
 } from '../config.js'
 import { createHeroMesh, createPlayerShipMesh } from '../visuals.js'
 import { attachHealthBar } from '../healthbar.js'
@@ -82,6 +84,12 @@ export class Hero extends Unit {
       // Wando already has a dedicated HP bar in the HUD.
       attachHealthBar(this, 1.6)
     }
+    if (!isPlayer && !isAce) {
+      // Bot heroes fly like the player (ai.js's botHeroStep) — see
+      // config.js's BOT_HERO_MIN_SPEED/BOT_HERO_MIN_ATTACK_RANGE.
+      this.speed = Math.max(this.speed, BOT_HERO_MIN_SPEED)
+      this.attackRange = Math.max(this.attackRange, BOT_HERO_MIN_ATTACK_RANGE)
+    }
     this.spawnPoint = new THREE.Vector3(spawnX, mesh.position.y, spawnZ)
     this.ability = HERO_ABILITY[role]
     this.lastAbilityAt = -Infinity
@@ -107,8 +115,8 @@ export class Hero extends Unit {
     this.bounceStart = -Infinity
 
     // Piloting state — only meaningful for the player's hero (Wando), but
-    // harmless to carry on every hero. yaw=0 faces -Z (an ally's "forward");
-    // an enemy hero never pilots, so it's never actually flown this way.
+    // harmless to carry on every hero. yaw=0 faces -Z (an ally's "forward").
+    // The ace and bot heroes are flown too, by AI steering (steer.x/y).
     this.yaw = team === TEAM.ALLY ? 0 : Math.PI
     this.pitch = 0
     this.steer = { x: 0, y: 0 } // set every frame by input.js's steering controller

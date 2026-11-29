@@ -160,6 +160,14 @@ export const WANDO_STREAM_OFFSET = 1.1
 // Faster than the generic Vanguard bot speed — she's the player's ship, not
 // a ground-based mirror-match hero.
 export const WANDO_SPEED = 10
+// Bot heroes (every hero except the player and the ace) fly like the
+// player — constant forward flight, never stopping (see ai.js's
+// botHeroStep). Their role speeds/ranges in HERO_STATS were tuned for
+// walking up and standing still to fight, so flying bots get at least the
+// player's speed, and a minimum attack range wide enough to land shots on
+// a pass, since they can't stop next to a target.
+export const BOT_HERO_MIN_SPEED = WANDO_SPEED
+export const BOT_HERO_MIN_ATTACK_RANGE = 10
 
 // Starting-ship archetypes — picked once at match start (shipPicker.js),
 // keyed by visuals.js's SHIP_CHOICES family.id. Hero.applyShipArchetype
@@ -255,6 +263,8 @@ export const TOWER_PROTECTED_DAMAGE_REDUCTION = 0.75
 export const GOLD_FOR_CREEP_KILL = 10
 export const GOLD_FOR_TOWER_KILL = 300
 export const GOLD_FOR_ACE_KILL = 200
+// The outer-lane bot heroes (main.js's BOT_HERO_ROLES) — less than the ace.
+export const GOLD_FOR_HERO_KILL = 100
 
 // Wando's death sequence: fall to the ground, camera cuts to an external
 // crash-site view on impact, then a countdown before respawning. Reuses
@@ -299,6 +309,7 @@ export const SHIELD_COOLDOWN_MS = 12000
 export const XP_FOR_CREEP_KILL = 15
 export const XP_FOR_TOWER_KILL = 400
 export const XP_FOR_ACE_KILL = 400
+export const XP_FOR_HERO_KILL = 200 // outer-lane bot heroes
 // 2026-11-29: lowered from 15 — each level now hands out an ability point
 // (see ABILITY_IDS/ABILITY_MAX_TIER below) instead of levels themselves
 // auto-unlocking rocket/turbo/shield at fixed thresholds, and 10 levels

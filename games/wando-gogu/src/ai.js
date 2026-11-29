@@ -16,6 +16,7 @@ import {
   COLLISION_BOUNCE_KNOCKBACK,
   COLLISION_ATTACK_LOCKOUT_MS,
   COLLISION_BOUNCE_TURN_DEG,
+  PITCH_LIMIT,
   otherTeam,
 } from './config.js'
 
@@ -44,6 +45,11 @@ export function aiStep(unit, world, now, dt) {
     return
   }
 
+  if (unit.kind === 'hero') {
+    botHeroStep(unit, world, now, dt)
+    return
+  }
+
   const nearestEnemy = world.nearestEnemyInRadius(unit, AGGRO_RADIUS)
 
   if (nearestEnemy) {
@@ -53,9 +59,6 @@ export function aiStep(unit, world, now, dt) {
         unit.attack(nearestEnemy, now)
         world.effects.triggerAttackEffect(unit, nearestEnemy)
       }
-      if (unit.kind === 'hero' && unit.canUseAbility(now)) {
-        unit.useAbility(nearestEnemy, world, now)
-      }
       return
     }
     moveToward(unit, nearestEnemy.position, dt)
@@ -64,6 +67,52 @@ export function aiStep(unit, world, now, dt) {
 
   const dest = unit.getAdvanceTarget ? unit.getAdvanceTarget() : null
   if (dest) moveToward(unit, dest, dt)
+}
+
+// Steers a piloted unit (one with flyForward) toward targetPos by setting
+// its steer.x/y intent — the move itself happens in flyForward. Shared by
+// bot heroes (botHeroStep) and the ace's decision-tree blocks.
+export function steerToward(unit, targetPos, gain = 2.5) {
+  const dx = targetPos.x - unit.position.x
+  const dz = targetPos.z - unit.position.z
+  const dy = targetPos.y - unit.position.y
+  const desiredYaw = Math.atan2(dx, -dz)
+  const desiredPitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, Math.atan2(dy, Math.hypot(dx, dz))))
+  const normalizeAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a))
+  unit.steer.x = Math.max(-1, Math.min(1, normalizeAngle(desiredYaw - unit.yaw) * gain))
+  unit.steer.y = Math.max(-1, Math.min(1, (desiredPitch - unit.pitch) * gain))
+}
+
+// Bot heroes (every hero but the player and the ace) fly exactly like the
+// player: constant forward flight (Hero.flyForward), only ever steering,
+// never slowing or stopping. Chase the nearest enemy, circling it once in
+// range (aiming beside it rather than dead at its center, like the ace's
+// Seek block, so it doesn't collapse into a tight loop on top of it) and
+// firing automatically whenever it's in range; else head for the enemy
+// base.
+function botHeroStep(unit, world, now, dt) {
+  const enemy = world.nearestEnemyInRadius(unit, AGGRO_RADIUS + unit.attackRange)
+  if (enemy) {
+    const dist = unit.distanceTo(enemy)
+    if (dist <= unit.attackRange) {
+      const toEnemy = new THREE.Vector3().subVectors(enemy.position, unit.position)
+      const tangent = new THREE.Vector3().crossVectors(WORLD_UP, toEnemy).normalize()
+      steerToward(unit, enemy.position.clone().addScaledVector(tangent, unit.attackRange * 0.6))
+      if (unit.canAttack(now)) {
+        unit.attack(enemy, now)
+        world.effects.triggerAttackEffect(unit, enemy)
+      }
+      if (unit.canUseAbility(now)) unit.useAbility(enemy, world, now)
+    } else {
+      steerToward(unit, enemy.position)
+    }
+  } else {
+    const dest = unit.getAdvanceTarget()
+    // Cruise a little above the ground instead of diving at the base's
+    // ground-level center point.
+    steerToward(unit, new THREE.Vector3(dest.x, Math.max(dest.y, 6), dest.z))
+  }
+  unit.flyForward(dt, now)
 }
 
 export function attackOnlyStep(unit, world, now) {

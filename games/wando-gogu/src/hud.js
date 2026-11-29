@@ -47,9 +47,9 @@ const STAT_LABEL = { attack: 'Attack', defense: 'Defense', fireRate: 'Fire Rate'
 // get their own always-visible header instead of a tab — see
 // abilitiesHeader.
 const SHOP_TABS = [
-  { id: 'all', label: 'All' },
-  ...STAT_FIELD.map(({ stat }) => ({ id: stat, label: `${STAT_ICON[stat]} ${STAT_LABEL[stat]}` })),
-  { id: 'other', label: '✨ Other' },
+  { id: 'all', icon: '\u{1F6D2}', label: 'All' },
+  ...STAT_FIELD.map(({ stat }) => ({ id: stat, icon: STAT_ICON[stat], label: STAT_LABEL[stat] })),
+  { id: 'other', icon: '✨', label: 'Other' },
 ]
 // Display metadata for the 3 special attacks (config.js's ABILITY_IDS) —
 // purely cosmetic, matched to each action button's own icon/color so the
@@ -617,13 +617,25 @@ export function createHud(container) {
   }
   shopCard.appendChild(abilitiesHeader)
 
-  // Body: catalog (left, grows) + ship inventory (right, fixed width) side
-  // by side, each scrolling on its own — min-height:0 is what actually
-  // lets a flex child shrink/scroll instead of forcing shopBody to grow
-  // past shopCard's fixed height.
+  // Body: tab sidebar (far left, fixed width) + catalog (grows) + ship
+  // inventory (right, fixed width) side by side, each scrolling on its own
+  // — min-height:0 is what actually lets a flex child shrink/scroll instead
+  // of forcing shopBody to grow past shopCard's fixed height.
   const shopBody = document.createElement('div')
   shopBody.style.cssText = 'flex:1;min-height:0;display:flex;gap:16px'
   shopCard.appendChild(shopBody)
+
+  // Tabs sidebar: "All" plus one per stat the shop's items can boost (see
+  // SHOP_TABS) — clicking one filters shopList down to just the modules
+  // that land in that category (moduleCategories), instead of always
+  // showing the whole catalog at once. A vertical column rather than a
+  // horizontal pill bar; on narrow screens it collapses to icons only so
+  // the catalog keeps most of the width.
+  const shopTabsBar = document.createElement('div')
+  shopTabsBar.style.cssText =
+    'flex:none;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:4px;' +
+    'border-right:1px solid #3a4356;padding-right:12px'
+  shopBody.appendChild(shopTabsBar)
 
   const shopLeftCol = document.createElement('div')
   shopLeftCol.style.cssText = 'flex:1;min-width:0;min-height:0;overflow-y:auto'
@@ -671,14 +683,6 @@ export function createHud(container) {
   }
   shopRightCol.appendChild(shopLoadout)
 
-  // Tabs: "All" plus one per stat the shop's items can boost (see
-  // SHOP_TABS) — clicking one filters shopList down to just the modules
-  // that land in that category (moduleCategories), instead of always
-  // showing the whole catalog at once.
-  const shopTabsBar = document.createElement('div')
-  shopTabsBar.style.cssText = 'display:flex;gap:6px;overflow-x:auto;margin-bottom:10px;padding-bottom:2px'
-  shopLeftCol.appendChild(shopTabsBar)
-
   const shopList = document.createElement('div')
   shopList.style.cssText = 'display:flex;flex-direction:column;gap:8px'
   shopLeftCol.appendChild(shopList)
@@ -709,26 +713,61 @@ export function createHud(container) {
 
   const shopTabButtons = {}
   function setShopTab(tabId) {
-    for (const [id, btn] of Object.entries(shopTabButtons)) {
+    for (const [id, { btn }] of Object.entries(shopTabButtons)) {
       const active = id === tabId
-      btn.style.background = active ? '#5ad1ff' : '#111722'
-      btn.style.color = active ? '#0a1622' : '#cfd8e3'
+      btn.style.background = active ? 'rgba(90,209,255,0.15)' : 'transparent'
+      btn.style.borderLeftColor = active ? '#5ad1ff' : 'transparent'
+      btn.style.color = active ? '#5ad1ff' : '#cfd8e3'
     }
     for (const mod of MODULE_CATALOG) {
       const { row, categories } = moduleRows[mod.id]
       row.style.display = tabId === 'all' || categories.includes(tabId) ? '' : 'none'
     }
+    shopLeftCol.scrollTop = 0
   }
   for (const tab of SHOP_TABS) {
     const btn = document.createElement('button')
-    btn.textContent = tab.label
+    btn.title = tab.label
     btn.style.cssText =
-      'flex:none;padding:5px 10px;border-radius:14px;border:1px solid #3a4356;background:#111722;' +
-      'color:#cfd8e3;font-size:12px;font-weight:bold;pointer-events:auto;cursor:pointer;white-space:nowrap'
+      'flex:none;display:flex;align-items:center;gap:8px;min-height:44px;padding:8px 10px;' +
+      'border:none;border-left:3px solid transparent;border-radius:6px;background:transparent;' +
+      'color:#cfd8e3;font-size:13px;font-weight:bold;text-align:left;pointer-events:auto;cursor:pointer;' +
+      'white-space:nowrap'
+    const iconEl = document.createElement('span')
+    iconEl.textContent = tab.icon
+    iconEl.style.cssText = 'flex:none;width:22px;text-align:center;font-size:16px'
+    const labelEl = document.createElement('span')
+    labelEl.textContent = tab.label
+    btn.append(iconEl, labelEl)
     btn.addEventListener('pointerdown', () => setShopTab(tab.id))
     shopTabsBar.appendChild(btn)
-    shopTabButtons[tab.id] = btn
+    shopTabButtons[tab.id] = { btn, labelEl }
   }
+  // Narrow screens: icons only, so the sidebar costs ~50px instead of ~130.
+  const compactShopTabs = window.matchMedia('(max-width: 700px)')
+  const layoutShopTabs = () => {
+    const compact = compactShopTabs.matches
+    shopTabsBar.style.paddingRight = compact ? '8px' : '12px'
+    shopBody.style.gap = compact ? '10px' : '16px'
+    for (const { btn, labelEl } of Object.values(shopTabButtons)) {
+      labelEl.style.display = compact ? 'none' : ''
+      btn.style.justifyContent = compact ? 'center' : 'flex-start'
+      btn.style.padding = compact ? '8px 6px' : '8px 10px'
+    }
+  }
+  layoutShopTabs()
+  compactShopTabs.addEventListener('change', layoutShopTabs)
+  // Portrait phones: no room for a third column next to the sidebar and
+  // catalog, so the ship inventory moves below the module list instead.
+  const stackShopInventory = window.matchMedia('(max-width: 560px)')
+  const placeShopInventory = () => {
+    const stacked = stackShopInventory.matches
+    ;(stacked ? shopLeftCol : shopRightCol).appendChild(shopLoadout)
+    shopLoadout.style.marginTop = stacked ? '16px' : '0'
+    shopRightCol.style.display = stacked ? 'none' : ''
+  }
+  placeShopInventory()
+  stackShopInventory.addEventListener('change', placeShopInventory)
   setShopTab('all')
 
   // Pinned outside shopBody's scrolling columns so it never scrolls away.
