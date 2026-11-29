@@ -557,17 +557,24 @@ export function createHud(container) {
           logWrap.appendChild(line) // ids only grow, so appending keeps order
         }
         if (!line.firstChild) {
-          // Built once per entry; only the counter text changes afterwards.
+          // Built once per entry; only the counter and coin texts change
+          // afterwards (a squashed repeat bumps both).
+          line._counter = document.createElement('span')
+          line._gold = document.createElement('span')
+          line._gold.style.cssText = 'color:#ffcc33;font-weight:bold'
           line.append(
             logSubjectSpan(entry.subject),
             ` ${entry.verb} `,
             logSubjectSpan(entry.object),
-            document.createElement('span'),
+            line._counter,
+            line._gold,
           )
         }
-        const counter = line.lastChild
         const countText = entry.count > 1 ? ` (x${entry.count})` : ''
-        if (counter.textContent !== countText) counter.textContent = countText
+        if (line._counter.textContent !== countText) line._counter.textContent = countText
+        // Coins the player earned from this entry's kill(s), if any.
+        const goldText = entry.gold > 0 ? ` +${entry.gold} 💰` : ''
+        if (line._gold.textContent !== goldText) line._gold.textContent = goldText
       }
     },
     moduleBuyButtons: Object.fromEntries(Object.entries(moduleRows).map(([id, r]) => [id, r.buyBtn])),

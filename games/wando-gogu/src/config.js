@@ -164,10 +164,13 @@ export const TOWER_AIM_MS = 2000
 export const TOWER_STATS = { hp: 700, damage: 70, attackRange: 14, attackIntervalMs: 2300 }
 export const BASE_STATS = { hp: 1400, damage: 18, attackRange: 10, attackIntervalMs: 700 }
 
-// Economy — gold for destroying enemy structures/units. A placeholder for a
-// later shop; no spending exists yet, this just accrues.
+// Economy — gold for destroying enemy structures/units, spent in the shop
+// (module costs 150-350). Towers and the enemy ace are big, rare kills and
+// pay far more than mobs: one tower ~ a Mk2 module. The ace respawns, so it
+// pays a bit less than a tower.
 export const GOLD_FOR_CREEP_KILL = 10
-export const GOLD_FOR_TOWER_KILL = 100
+export const GOLD_FOR_TOWER_KILL = 300
+export const GOLD_FOR_ACE_KILL = 200
 
 // Wando's death sequence: fall to the ground, camera cuts to an external
 // crash-site view on impact, then a countdown before respawning. Reuses
@@ -199,9 +202,10 @@ export const TURBO_COOLDOWN_MS = 10000
 // ever levels up or equips modules; bot heroes/the ace are untouched.
 // XP awarded on the same last-hit-by-the-player rule as gold (World.js's
 // awardXp, called alongside awardGold at every kill site).
+// Towers/the ace are worth ~27 mobs each (about two levels early on).
 export const XP_FOR_CREEP_KILL = 15
-export const XP_FOR_TOWER_KILL = 120
-export const XP_FOR_ACE_KILL = 250
+export const XP_FOR_TOWER_KILL = 400
+export const XP_FOR_ACE_KILL = 400
 export const MAX_LEVEL = 15
 // Cumulative XP needed to go from `level` to `level + 1`.
 export function xpForLevel(level) {

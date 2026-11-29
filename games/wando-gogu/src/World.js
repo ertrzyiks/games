@@ -15,6 +15,7 @@ import {
   XP_FOR_CREEP_KILL,
   XP_FOR_TOWER_KILL,
   XP_FOR_ACE_KILL,
+  GOLD_FOR_ACE_KILL,
   NEARBY_KILL_RADIUS,
   NEARBY_KILL_SHARE,
   MAX_LEVEL,
@@ -52,7 +53,8 @@ export class World {
     // Event log — "X destroyed Y" for every kill except mob-vs-mob (too
     // frequent/low-value to be worth reading) — see _logKill. Capped so a
     // long match doesn't grow this unboundedly; the HUD only ever shows the
-    // last few anyway. Entries are { id, key, subject, verb, object, count }
+    // last few anyway. Entries are { id, key, subject, verb, object, count,
+    // gold }
     // (subject/object = { label, team }): a kill identical to
     // the latest entry bumps its count ("Player destroyed Mob (x3)") instead
     // of adding a new line. eventLogVersion increments on every change (new
@@ -73,8 +75,12 @@ export class World {
     this.heroes.push(hero)
     this.scene.add(hero.mesh)
     hero.onDeath = () => {
-      if (hero.isAce) this.awardXp(hero, XP_FOR_ACE_KILL)
-      this._logKill(hero)
+      const goldBefore = this.gold
+      if (hero.isAce) {
+        this.awardGold(hero, GOLD_FOR_ACE_KILL)
+        this.awardXp(hero, XP_FOR_ACE_KILL)
+      }
+      this._logKill(hero, this.gold - goldBefore)
     }
   }
 
@@ -82,8 +88,9 @@ export class World {
     this.towers.push(tower)
     this.scene.add(tower.mesh)
     tower.onDeath = () => {
+      const goldBefore = this.gold
       this._onTowerDestroyed(tower)
-      this._logKill(tower)
+      this._logKill(tower, this.gold - goldBefore)
     }
   }
 
@@ -191,12 +198,14 @@ export class World {
   // — see Unit.takeDamage) is whoever landed the killing blow, regardless
   // of unit type, so this needs no special-casing per kill site beyond
   // being wired into every onDeath.
-  _logKill(victim) {
+  // `gold` = coins this kill actually paid the player (full, assist share or
+  // none — the caller measures it around its award calls), shown in the log.
+  _logKill(victim, gold = 0) {
     const killer = victim.lastDamagedBy
     if (!killer) return
     // Towers mowing down mobs is equally routine background noise.
     if (victim.kind === 'creep' && (killer.kind === 'creep' || killer.kind === 'tower')) return
-    this._pushLog(this._logSubject(killer), 'destroyed', this._logSubject(victim))
+    this._pushLog(this._logSubject(killer), 'destroyed', this._logSubject(victim), gold)
   }
 
   // { label, team } — the HUD colors each subject by its team.
@@ -204,15 +213,17 @@ export class World {
     return { label: this._unitLabel(unit), team: unit.team }
   }
 
-  // Consecutive identical events squash into one entry with a counter. The
-  // key includes teams, since e.g. "Mob" alone doesn't say whose mob it was.
-  _pushLog(subject, verb, object) {
+  // Consecutive identical events squash into one entry with a counter (and
+  // their coins summed). The key includes teams, since e.g. "Mob" alone
+  // doesn't say whose mob it was.
+  _pushLog(subject, verb, object, gold = 0) {
     const key = `${subject.team}:${subject.label}|${verb}|${object.team}:${object.label}`
     const last = this.eventLog[this.eventLog.length - 1]
     if (last && last.key === key) {
       last.count++
+      last.gold += gold
     } else {
-      this.eventLog.push({ id: this._nextLogId++, key, subject, verb, object, count: 1 })
+      this.eventLog.push({ id: this._nextLogId++, key, subject, verb, object, count: 1, gold })
       if (this.eventLog.length > MAX_LOG_ENTRIES) this.eventLog.shift()
     }
     this.eventLogVersion++
@@ -329,9 +340,10 @@ export class World {
     const spawnZ = this._randomCreepSpawnZ(team)
     const creep = new Creep(team, laneX, spawnZ)
     creep.onDeath = () => {
+      const goldBefore = this.gold
       this.awardGold(creep, GOLD_FOR_CREEP_KILL)
       this.awardXp(creep, XP_FOR_CREEP_KILL, NEARBY_KILL_SHARE) // assists: XP only, no gold
-      this._logKill(creep)
+      this._logKill(creep, this.gold - goldBefore)
     }
     this.creeps.push(creep)
     this.scene.add(creep.mesh)
