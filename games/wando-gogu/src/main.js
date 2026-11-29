@@ -309,9 +309,12 @@ function animate() {
   if (world.gold > lastGold) hud.spawnGoldGain(world.gold - lastGold)
   lastGold = world.gold
   hud.setLevel(world.level, world.level >= MAX_LEVEL ? 1 : world.xp / xpForLevel(world.level))
-  const nearBase = world.isNearAllyBase(wando)
-  hud.setShopAvailable(nearBase)
-  if (nearBase) hud.updateShop(world.gold, world.equippedModules)
+  // The shop is open near the ally base, and also on the death screen
+  // (the whole crash + respawn countdown) so dead time can be spent
+  // gearing up. Purchases equip immediately, so they're active on respawn.
+  const shopAvailable = world.isNearAllyBase(wando) || !wando.alive
+  hud.setShopAvailable(shopAvailable)
+  if (shopAvailable) hud.updateShop(world.gold, world.equippedModules)
   // Only touch the log DOM when something changed (a new entry or a
   // counter bump on the latest one) — see World.js's _pushLog.
   if (world.eventLogVersion !== loggedEventVersion) {
