@@ -8,6 +8,9 @@ import { materials, mesh, extrudedHull, extrudedPlate } from './common.js'
 export const id = 'armor'
 export const name = 'Hover Armor'
 export const blurb = 'Chunky angular hovercraft — faceted plating, hover pads, heavy turrets.'
+// Shown on the start-of-match ship picker (shipPicker.js) — describes this
+// family's fighter specifically.
+export const shipBlurb = 'Heavy gunship — armored hex fuselage, twin engine pods, wingtip cannons.'
 
 // Mob: a small hover tank with a twin-barrel turret on four glowing pads.
 export function creep(team) {

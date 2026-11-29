@@ -1,7 +1,6 @@
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { TEAM } from './src/config.js'
-import * as classic from './src/models/classic.js'
 import { triangleCount } from './src/models/common.js'
 import * as armor from './src/models/armor.js'
 import * as sleek from './src/models/sleek.js'
@@ -9,13 +8,13 @@ import * as drone from './src/models/drone.js'
 
 // Dev-only preview page for unit model families (see src/models/). Not
 // part of the game build — like editor.html, it's only served by the dev
-// server. "Classic" is the original primitive look (the BEFORE column);
-// the family visuals.js's THEME points at is tagged IN GAME.
+// server. The family visuals.js's THEME points at (mobs, towers, bases and
+// the enemy ace) is tagged IN GAME; every family's fighter is also one of
+// the player's ship choices at the start of a match.
 
 // Keep in sync with visuals.js's THEME.
 const IN_GAME = armor
-const CURRENT = classic
-const FAMILIES = [CURRENT, armor, sleek, drone]
+const FAMILIES = [armor, sleek, drone]
 
 const UNIT_TYPES = [
   { key: 'creep', label: 'Mob', note: 'lane unit, waves of 10' },
@@ -81,12 +80,12 @@ for (const type of UNIT_TYPES) {
   row.className = 'row'
   for (const f of FAMILIES) {
     const card = document.createElement('div')
-    card.className = 'card' + (f === CURRENT ? ' before' : f === IN_GAME ? ' in-game' : '')
+    card.className = 'card' + (f === IN_GAME ? ' in-game' : '')
     card.dataset.family = f.id
     card.dataset.type = type.key
     card.innerHTML = '<div class="title"><span></span><span class="tag"></span></div><div class="view"></div><div class="meta"></div>'
     card.querySelector('.title span').textContent = f.name
-    card.querySelector('.tag').textContent = f === CURRENT ? 'BEFORE' : f === IN_GAME ? 'IN GAME' : 'PROTOTYPE'
+    card.querySelector('.tag').textContent = f === IN_GAME ? 'IN GAME' : type.key === 'fighter' ? 'SHIP CHOICE' : 'PROTOTYPE'
     row.appendChild(card)
   }
   section.appendChild(row)

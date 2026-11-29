@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import { HERO_ROLES, TEAM_COLOR, BASE_Z, otherTeam } from './config.js'
 import { bakeUnit } from './models/common.js'
 import * as armor from './models/armor.js'
+import * as sleek from './models/sleek.js'
+import * as drone from './models/drone.js'
 
 // Procedural primitive meshes only — no textures/models, per
 // .scratch/wando-gogu-arts/issues/07-visual-style.md. Each hero role gets a
@@ -40,21 +42,28 @@ export function createHeroMesh(role, team) {
 // see src/models/common.js for the details (own root hull material for hit
 // flashes, merged shared parts, origin heights matching the old primitive
 // meshes so health bars/aim lines/targeting stay put). Swap THEME to any
-// family (classic, armor, sleek, drone) to restyle every unit at once.
+// family (armor, sleek, drone) to restyle every unit at once.
 const THEME = armor
+
+// The player picks her ship from these at the start of a match (see
+// shipPicker.js). The enemy ace always flies the FIRST one — which is also
+// what createPlayerShipMesh builds by default.
+export const SHIP_CHOICES = [armor, sleek, drone]
 
 // Origin heights of the original primitive meshes (their centers) — the
 // game positions health bars etc. relative to these.
 const LIFT = { creep: 0.45, fighter: 1, tower: 3, base: 2.5 }
 
-function themed(type, team) {
-  return bakeUnit(`${THEME.id}:${type}`, THEME[type], team, LIFT[type])
+function themed(type, team, family = THEME) {
+  return bakeUnit(`${family.id}:${type}`, family[type], team, LIFT[type])
 }
 
 // Wando's ship and the enemy ace — built along local -Z (the shared forward
-// convention, see Hero.getForwardVector/mesh.lookAt).
-export function createPlayerShipMesh(team) {
-  return themed('fighter', team)
+// convention, see Hero.getForwardVector/mesh.lookAt). `family` is one of
+// SHIP_CHOICES; Hero.js calls this without one, which gives SHIP_CHOICES[0]
+// (main.js swaps the player's mesh after she picks).
+export function createPlayerShipMesh(team, family = SHIP_CHOICES[0]) {
+  return themed('fighter', team, family)
 }
 
 export function createCreepMesh(team) {

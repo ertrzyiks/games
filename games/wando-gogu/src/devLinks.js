@@ -7,8 +7,8 @@
 if (import.meta.env.DEV) {
   const container = document.getElementById('game-container')
 
-  // Model gallery (gallery.html) — prototype unit models vs. the current
-  // ones. Sits just under hud.js's "✎ AI Editor" link (top:52px), same style.
+  // Model gallery (gallery.html) — the unit model families side by side.
+  // Sits just under hud.js's "✎ AI Editor" link (top:52px), same style.
   const galleryLink = document.createElement('a')
   galleryLink.textContent = '◈ Models'
   galleryLink.href = './gallery.html'

@@ -8,6 +8,9 @@ import { materials, mesh, extrudedPlate, lathe } from './common.js'
 export const id = 'sleek'
 export const name = 'Aero Sleek'
 export const blurb = 'Smooth swept shapes — ceramic trim, delta wings, floating rings.'
+// Shown on the start-of-match ship picker (shipPicker.js) — describes this
+// family's fighter specifically.
+export const shipBlurb = 'Delta-wing interceptor — smooth ceramic fuselage, twin canted tails.'
 
 // A lathe profile drawn around Y with +y = nose, turned so the nose points
 // forward (-Z).

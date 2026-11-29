@@ -3,7 +3,8 @@ import { World } from './World.js'
 import { Hero } from './entities/Hero.js'
 import { Tower } from './entities/Tower.js'
 import { Stronghold } from './entities/Stronghold.js'
-import { createGround } from './visuals.js'
+import { createGround, createPlayerShipMesh, SHIP_CHOICES } from './visuals.js'
+import { pickShip } from './shipPicker.js'
 import { createSteeringController } from './input.js'
 import { manualAttack, fireRocket, activateTurbo } from './ai.js'
 import { updateHealthBars } from './healthbar.js'
@@ -221,10 +222,32 @@ function updateCrash(now, dt) {
   }
 }
 
+// Start of match: the player picks her ship (see shipPicker.js). Until she
+// does, the whole simulation is paused — wave timers etc. advance by dt
+// inside world.update, so skipping it freezes everything cleanly. The enemy
+// ace keeps the default ship (SHIP_CHOICES[0]) Hero.js built it with.
+let shipChosen = false
+pickShip(container, SHIP_CHOICES, TEAM.ALLY).then((family) => {
+  const old = wando.mesh
+  const mesh = createPlayerShipMesh(TEAM.ALLY, family)
+  mesh.position.copy(old.position)
+  mesh.rotation.copy(old.rotation)
+  scene.remove(old)
+  old.geometry.dispose() // the root hull's geometry/material are per-unit
+  old.material.dispose()
+  wando.mesh = mesh
+  scene.add(mesh)
+  shipChosen = true
+})
+
 function animate() {
   requestAnimationFrame(animate)
   const dt = Math.min(clock.getDelta(), 0.1)
   const now = performance.now()
+  if (!shipChosen) {
+    renderer.render(scene, camera)
+    return
+  }
 
   wando.steer = steering.getSteer()
   firing = autoFire || keyFiring

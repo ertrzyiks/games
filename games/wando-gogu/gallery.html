@@ -106,12 +106,12 @@
       }
       .row {
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 10px;
       }
-      @media (max-width: 720px) {
+      @media (max-width: 560px) {
         .row {
-          grid-template-columns: repeat(2, minmax(0, 1fr));
+          grid-template-columns: minmax(0, 1fr);
         }
       }
       .card {
@@ -119,9 +119,6 @@
         border: 1px solid #2a3344;
         border-radius: 10px;
         overflow: hidden;
-      }
-      .card.before {
-        border-color: #6b5d52;
       }
       .card .title {
         display: flex;
@@ -140,10 +137,6 @@
         background: #2a3344;
         color: #a9b6c8;
         white-space: nowrap;
-      }
-      .card.before .tag {
-        background: #6b5d52;
-        color: #fff;
       }
       .card.in-game {
         border-color: #3ddc73;
@@ -186,7 +179,7 @@
     <main>
       <div class="legend" id="legend"></div>
       <p class="hint">
-        Drag any preview to turn all of them together (same angle for a fair before/after). Grid squares are
+        Drag any preview to turn all of them together (same angle for a fair comparison). Grid squares are
         1 world unit; previews in the same row share one camera distance, so relative sizes are true.
       </p>
       <div id="rows"></div>

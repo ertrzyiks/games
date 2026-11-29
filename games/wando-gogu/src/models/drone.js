@@ -9,6 +9,9 @@ import { materials, mesh, beam } from './common.js'
 export const id = 'drone'
 export const name = 'Swarm Drone'
 export const blurb = 'Insectoid machines — ducted rotors, ring wings, tripods, one glowing eye.'
+// Shown on the start-of-match ship picker (shipPicker.js) — describes this
+// family's fighter specifically.
+export const shipBlurb = 'Ring-wing drone — a pod inside a hoop wing, forward mandible guns.'
 
 // Mob: a quad-rotor drone with a sensor eye and landing struts.
 export function creep(team) {
