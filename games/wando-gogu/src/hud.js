@@ -167,14 +167,22 @@ export function createHud(container) {
     'background:#1a2230;border:3px solid #5ad1ff;pointer-events:auto;cursor:pointer'
   root.appendChild(abilityBtn)
 
-  // Manual fire button — attacking is player-triggered, not automatic, per
-  // the 2026-11-25 change in .scratch/wando-gogu-arts/issues/06-controls-camera.md.
+  // Fire button — an auto-shoot toggle (main.js's setAutoFire): tap to
+  // start continuous fire, tap again to stop. When on it glows and shows an
+  // "AUTO" tag so the state is obvious at a glance.
   const fireBtn = document.createElement('button')
   fireBtn.textContent = '⚔'
   fireBtn.style.cssText =
     'position:absolute;right:104px;bottom:20px;width:70px;height:70px;border-radius:50%;' +
     'background:#1a2230;border:3px solid #ff5a5a;color:#fff;font-size:28px;' +
-    'pointer-events:auto;cursor:pointer'
+    'pointer-events:auto;cursor:pointer;transition:box-shadow 150ms,border-color 150ms'
+  const autoTag = document.createElement('span')
+  autoTag.textContent = 'AUTO'
+  autoTag.style.cssText =
+    'position:absolute;left:50%;bottom:-9px;transform:translateX(-50%);display:none;' +
+    'padding:1px 6px;border-radius:6px;background:#ff5a5a;color:#1a2230;' +
+    'font-size:10px;font-weight:bold;line-height:14px;letter-spacing:0.05em'
+  fireBtn.appendChild(autoTag)
   root.appendChild(fireBtn)
 
   // Special-action buttons (rocket, turbo): icon + a dedicated cooldown
@@ -489,6 +497,11 @@ export function createHud(container) {
       // frac: 1 = just used (fully on cooldown), 0 = ready.
       const pct = Math.round(frac * 100)
       abilityBtn.style.background = `conic-gradient(rgba(0,0,0,0.75) ${pct}%, #1a2230 ${pct}%)`
+    },
+    setAutoFire(on) {
+      fireBtn.style.borderColor = on ? '#ffb0a0' : '#ff5a5a'
+      fireBtn.style.boxShadow = on ? '0 0 0 3px #ff5a5a,0 0 18px 4px rgba(255,90,90,0.85)' : 'none'
+      autoTag.style.display = on ? 'block' : 'none'
     },
     setFireCooldown(frac) {
       const pct = Math.round(frac * 100)

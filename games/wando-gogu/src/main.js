@@ -97,29 +97,28 @@ hud.abilityButton.addEventListener('pointerdown', () => {
   }
 })
 
-// Holding the button fires continuously (gated by Wando's own fire-rate
-// cooldown below), like a machine gun trigger rather than requiring rapid
-// taps — see .scratch/wando-gogu-arts/issues/06-controls-camera.md.
+// The fire button is an auto-shoot TOGGLE: tap once and the gun fires
+// continuously (gated by Wando's own fire-rate cooldown below) until tapped
+// again — no need to keep a thumb on it while steering. F toggles it too.
+// Space/Enter still work as a hold-to-fire trigger for desktop dev/testing.
+let autoFire = false
+let keyFiring = false
 let firing = false
-hud.fireButton.addEventListener('pointerdown', () => {
-  firing = true
-})
-hud.fireButton.addEventListener('pointerup', () => {
-  firing = false
-})
-hud.fireButton.addEventListener('pointerleave', () => {
-  firing = false
-})
+function setAutoFire(on) {
+  autoFire = on
+  hud.setAutoFire(on)
+}
+hud.fireButton.addEventListener('pointerdown', () => setAutoFire(!autoFire))
 
-// Space/Enter mirror the fire button for desktop dev/testing.
 window.addEventListener('keydown', (e) => {
   if (e.key === ' ' || e.key === 'Enter') {
     e.preventDefault() // space otherwise scrolls the page
-    firing = true
+    keyFiring = true
   }
+  if (e.key.toLowerCase() === 'f' && !e.repeat) setAutoFire(!autoFire)
 })
 window.addEventListener('keyup', (e) => {
-  if (e.key === ' ' || e.key === 'Enter') firing = false
+  if (e.key === ' ' || e.key === 'Enter') keyFiring = false
 })
 
 // The camera's own view ray — see ai.js's manualAttack for why the player's
@@ -228,6 +227,7 @@ function animate() {
   const now = performance.now()
 
   wando.steer = steering.getSteer()
+  firing = autoFire || keyFiring
   if (firing && wando.alive && now >= wando.actionLockedUntil) {
     const hit = manualAttack(wando, world, now, getAimRay())
     if (hit) hud.showHitMarker()
