@@ -1,5 +1,6 @@
 {
-  "creep": "creep-default",
+  "mob": "mob-default",
   "tower": "tower-default",
-  "ace": "ace-default"
+  "ace": "ace-default",
+  "hero": "bot-hero-default"
 }

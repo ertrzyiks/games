@@ -1,6 +1,5 @@
 import * as THREE from 'three'
 import {
-  AGGRO_RADIUS,
   FIRE_RAY_TOLERANCE,
   FIRE_RAY_SPREAD,
   ROCKET_COOLDOWN_MS,
@@ -22,56 +21,32 @@ import {
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0)
 
-// One shared behavior loop for creeps and bot heroes: chase the nearest
-// enemy, attack automatically once in range, else advance — see
-// .scratch/wando-gogu-arts/issues/05-ai-behavior.md. The player's hero
-// (Wando) is piloted instead: constant forward flight steered by input
-// (Hero.flyForward), fire/ability are manual buttons, not automatic — see
-// the 2026-11-25 entries in .scratch/wando-gogu-arts/issues/06-controls-camera.md.
+// The player's hero (Wando) is piloted: constant forward flight steered by
+// input (Hero.flyForward), fire/ability are manual buttons, not automatic —
+// see the 2026-11-25 entries in
+// .scratch/wando-gogu-arts/issues/06-controls-camera.md. Every other unit
+// (mobs, towers, bot heroes, the ace) runs a data-driven decision tree
+// instead (see aiTrees/) — this is the one hard-coded exception, since
+// she's not AI-driven at all.
 export function aiStep(unit, world, now, dt) {
   if (!unit.alive) return
 
-  if (unit.kind === 'hero' && unit.isPlayer) {
-    // Only start a *new* bounce once any previous one's lockout has
-    // cleared — otherwise re-touching the same obstacle every frame while
-    // still sliding past it would keep restarting the smooth turn (see
-    // bounceOffCollision) from scratch, effectively re-freezing it at the
-    // same small angle forever instead of ever finishing the correction.
-    const collided = world.nearestEnemyInRadius(unit, WANDO_COLLISION_RADIUS)
-    if (collided && now >= unit.actionLockedUntil) {
-      bounceOffCollision(unit, collided, now)
-    }
-    unit.flyForward(dt, now)
-    return
+  // Only start a *new* bounce once any previous one's lockout has cleared —
+  // otherwise re-touching the same obstacle every frame while still sliding
+  // past it would keep restarting the smooth turn (see bounceOffCollision)
+  // from scratch, effectively re-freezing it at the same small angle
+  // forever instead of ever finishing the correction.
+  const collided = world.nearestEnemyInRadius(unit, WANDO_COLLISION_RADIUS)
+  if (collided && now >= unit.actionLockedUntil) {
+    bounceOffCollision(unit, collided, now)
   }
-
-  if (unit.kind === 'hero') {
-    botHeroStep(unit, world, now, dt)
-    return
-  }
-
-  const nearestEnemy = world.nearestEnemyInRadius(unit, AGGRO_RADIUS)
-
-  if (nearestEnemy) {
-    const dist = unit.distanceTo(nearestEnemy)
-    if (dist <= unit.attackRange) {
-      if (unit.canAttack(now)) {
-        unit.attack(nearestEnemy, now)
-        world.effects.triggerAttackEffect(unit, nearestEnemy)
-      }
-      return
-    }
-    moveToward(unit, nearestEnemy.position, dt)
-    return
-  }
-
-  const dest = unit.getAdvanceTarget ? unit.getAdvanceTarget() : null
-  if (dest) moveToward(unit, dest, dt)
+  unit.flyForward(dt, now)
 }
 
 // Steers a piloted unit (one with flyForward) toward targetPos by setting
-// its steer.x/y intent — the move itself happens in flyForward. Shared by
-// bot heroes (botHeroStep) and the ace's decision-tree blocks.
+// its steer.x/y intent — the move itself happens in flyForward. Used by the
+// decision-tree blocks shared by every tree-driven piloted unit (bot heroes,
+// the ace — see blockLibrary.js's seek/flee-target).
 export function steerToward(unit, targetPos, gain = 2.5) {
   const dx = targetPos.x - unit.position.x
   const dz = targetPos.z - unit.position.z
@@ -81,38 +56,6 @@ export function steerToward(unit, targetPos, gain = 2.5) {
   const normalizeAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a))
   unit.steer.x = Math.max(-1, Math.min(1, normalizeAngle(desiredYaw - unit.yaw) * gain))
   unit.steer.y = Math.max(-1, Math.min(1, (desiredPitch - unit.pitch) * gain))
-}
-
-// Bot heroes (every hero but the player and the ace) fly exactly like the
-// player: constant forward flight (Hero.flyForward), only ever steering,
-// never slowing or stopping. Chase the nearest enemy, circling it once in
-// range (aiming beside it rather than dead at its center, like the ace's
-// Seek block, so it doesn't collapse into a tight loop on top of it) and
-// firing automatically whenever it's in range; else head for the enemy
-// base.
-function botHeroStep(unit, world, now, dt) {
-  const enemy = world.nearestEnemyInRadius(unit, AGGRO_RADIUS + unit.attackRange)
-  if (enemy) {
-    const dist = unit.distanceTo(enemy)
-    if (dist <= unit.attackRange) {
-      const toEnemy = new THREE.Vector3().subVectors(enemy.position, unit.position)
-      const tangent = new THREE.Vector3().crossVectors(WORLD_UP, toEnemy).normalize()
-      steerToward(unit, enemy.position.clone().addScaledVector(tangent, unit.attackRange * 0.6))
-      if (unit.canAttack(now)) {
-        unit.attack(enemy, now)
-        world.effects.triggerAttackEffect(unit, enemy)
-      }
-      if (unit.canUseAbility(now)) unit.useAbility(enemy, world, now)
-    } else {
-      steerToward(unit, enemy.position)
-    }
-  } else {
-    const dest = unit.getAdvanceTarget()
-    // Cruise a little above the ground instead of diving at the base's
-    // ground-level center point.
-    steerToward(unit, new THREE.Vector3(dest.x, Math.max(dest.y, 6), dest.z))
-  }
-  unit.flyForward(dt, now)
 }
 
 export function attackOnlyStep(unit, world, now) {
@@ -188,7 +131,7 @@ export function manualAttack(unit, world, now, aimRay) {
 // was tighter than a big target's actual visible width (a tower/base is far
 // wider than FIRE_RAY_TOLERANCE), so a bolt that visibly flew straight
 // through the model still rolled a miss because its line only grazed the
-// target's center within a tolerance sized for a small hero/creep. Letting
+// target's center within a tolerance sized for a small hero/mob. Letting
 // each target's own size count is also what makes long-range fire against a
 // normal-sized ship actually land again, not just big structures.
 // `extraTolerance` lets a bigger projectile (the rocket) be more forgiving
@@ -306,18 +249,4 @@ function bounceOffCollision(unit, obstacle, now) {
   unit.bounceStart = now
   unit.mesh.position.addScaledVector(away, COLLISION_BOUNCE_KNOCKBACK)
   unit.actionLockedUntil = now + COLLISION_ATTACK_LOCKOUT_MS
-}
-
-function moveToward(unit, dest, dt) {
-  const dx = dest.x - unit.mesh.position.x
-  const dz = dest.z - unit.mesh.position.z
-  const dist = Math.hypot(dx, dz)
-  if (dist < 0.05) return
-  // Harmless for the mostly-symmetric creep/ally-bot shapes, but needed now
-  // that enemy heroes are directional starfighter silhouettes - otherwise
-  // they'd slide around always facing whatever way they originally spawned.
-  unit.mesh.rotation.y = Math.atan2(dx, -dz)
-  const step = Math.min(dist, unit.speed * dt)
-  unit.mesh.position.x += (dx / dist) * step
-  unit.mesh.position.z += (dz / dist) * step
 }

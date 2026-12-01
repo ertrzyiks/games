@@ -1,0 +1,92 @@
+{
+  "id": "testing-sample",
+  "name": "Testing sample",
+  "root": {
+    "id": "ROOT",
+    "type": "all",
+    "params": {},
+    "children": [
+      {
+        "id": "n16",
+        "type": "selector",
+        "params": {},
+        "children": [
+          {
+            "id": "n17",
+            "type": "action",
+            "params": {
+              "radius": 90,
+              "unitType": "hero",
+              "attackingKind": "any"
+            },
+            "block": "acquire-nearest-enemy"
+          },
+          {
+            "id": "n8",
+            "type": "action",
+            "params": {
+              "radius": 100000,
+              "unitType": "any",
+              "attackingKind": "any"
+            },
+            "block": "acquire-nearest-enemy"
+          }
+        ]
+      },
+      {
+        "id": "n14",
+        "type": "selector",
+        "params": {},
+        "children": [
+          {
+            "id": "n15",
+            "type": "action",
+            "params": {},
+            "block": "basic-attack"
+          },
+          {
+            "id": "n9",
+            "type": "action",
+            "params": {
+              "which": "target",
+              "orbit": "true",
+              "orbitDistanceFrac": 0.6,
+              "steerGain": 2.5
+            },
+            "block": "seek"
+          }
+        ]
+      }
+    ]
+  },
+  "layout": {
+    "n15": {
+      "x": 540,
+      "y": 364
+    },
+    "n9": {
+      "x": 540,
+      "y": 442
+    },
+    "n14": {
+      "x": 310,
+      "y": 455
+    },
+    "n8": {
+      "x": 540,
+      "y": 208
+    },
+    "n17": {
+      "x": 540,
+      "y": 52
+    },
+    "n16": {
+      "x": 310,
+      "y": 169
+    },
+    "ROOT": {
+      "x": 80,
+      "y": 299
+    }
+  }
+}

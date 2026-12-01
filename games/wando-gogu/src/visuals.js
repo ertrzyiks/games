@@ -52,7 +52,7 @@ export const SHIP_CHOICES = [armor, sleek, drone]
 
 // Origin heights of the original primitive meshes (their centers) — the
 // game positions health bars etc. relative to these.
-const LIFT = { creep: 0.45, fighter: 1, tower: 3, base: 2.5 }
+const LIFT = { mob: 0.45, fighter: 1, tower: 3, base: 2.5 }
 
 function themed(type, team, family = THEME) {
   return bakeUnit(`${family.id}:${type}`, family[type], team, LIFT[type])
@@ -66,8 +66,8 @@ export function createPlayerShipMesh(team, family = SHIP_CHOICES[0]) {
   return themed('fighter', team, family)
 }
 
-export function createCreepMesh(team) {
-  return themed('creep', team)
+export function createMobMesh(team) {
+  return themed('mob', team)
 }
 
 // Static structures never turn, so point them at the opposing base once —
@@ -186,7 +186,7 @@ export function createShopZoneDome(radius) {
 // Dirt paths marking the lanes on the grass: one strip per lane (LANE_X)
 // running between the two branch points, plus a crossroad in front of each
 // base where the side lanes branch off / rejoin (see
-// Creep.getAdvanceTarget), and the short stretch from each base to it.
+// Mob.getAdvanceTarget), and the short stretch from each base to it.
 // Purely visual; drawn just above the ground (with polygonOffset) to avoid
 // z-fighting.
 export function createLanePaths(laneXs, laneLength, laneWidth, branchDist) {
@@ -213,5 +213,140 @@ export function createLanePaths(laneXs, laneLength, laneWidth, branchDist) {
     strip(midX, side * branchZ, spanX, laneWidth) // crossroad
     strip(0, side * (branchZ + branchDist / 2), laneWidth, branchDist) // base -> crossroad
   }
+  return group
+}
+
+// --- background scenery -------------------------------------------------
+//
+// Purely cosmetic dressing for the margins beyond the flyable arena (see
+// createGround's comment: the ground plane is already sized well past
+// ARENA_HALF_WIDTH/LANE_HALF specifically to leave room for this) — a
+// forest running both long edges, a mountain range beyond each base, and a
+// couple of small villages, so the battlefield reads as a place instead of
+// an empty green rectangle. Never touched by gameplay (no collision, not
+// tracked by World), built once at scene setup.
+
+const SCENERY_MATERIAL = {
+  trunk: new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 1, flatShading: true }),
+  foliage: new THREE.MeshStandardMaterial({ color: 0x2f5c33, roughness: 0.9, flatShading: true }),
+  rock: new THREE.MeshStandardMaterial({ color: 0x5b5a66, roughness: 1, flatShading: true }),
+  snowCap: new THREE.MeshStandardMaterial({ color: 0xe8edf2, roughness: 0.8, flatShading: true }),
+  wall: new THREE.MeshStandardMaterial({ color: 0xcdbb94, roughness: 0.9, flatShading: true }),
+  roof: new THREE.MeshStandardMaterial({ color: 0x8a4a3a, roughness: 0.85, flatShading: true }),
+}
+
+// One instanced draw call per part (trunk/foliage) no matter how many trees,
+// so a forest of hundreds costs about as much as a handful — matters on the
+// touch/mobile targets this game needs to run well on.
+function createForest(positions) {
+  const trunkGeo = new THREE.CylinderGeometry(0.25, 0.35, 2.2, 6)
+  trunkGeo.translate(0, 1.1, 0)
+  const foliageGeo = new THREE.ConeGeometry(1.6, 3.4, 7)
+  foliageGeo.translate(0, 2.2 + 1.7, 0) // stacked on top of the trunk
+  const trunks = new THREE.InstancedMesh(trunkGeo, SCENERY_MATERIAL.trunk, positions.length)
+  const foliage = new THREE.InstancedMesh(foliageGeo, SCENERY_MATERIAL.foliage, positions.length)
+  const m = new THREE.Matrix4()
+  const q = new THREE.Quaternion()
+  const up = new THREE.Vector3(0, 1, 0)
+  const scaleV = new THREE.Vector3()
+  positions.forEach(({ x, z, scale, rot }, i) => {
+    q.setFromAxisAngle(up, rot)
+    scaleV.set(scale, scale, scale)
+    m.compose(new THREE.Vector3(x, 0, z), q, scaleV)
+    trunks.setMatrixAt(i, m)
+    foliage.setMatrixAt(i, m)
+  })
+  trunks.instanceMatrix.needsUpdate = true
+  foliage.instanceMatrix.needsUpdate = true
+  // Each InstancedMesh's own bounding sphere defaults to its (tiny,
+  // origin-centered) geometry — without recomputing it to actually
+  // encompass every placed instance, the renderer's frustum check can cull
+  // the whole forest as soon as that one small sphere falls offscreen.
+  trunks.computeBoundingSphere()
+  foliage.computeBoundingSphere()
+  const group = new THREE.Group()
+  group.add(trunks, foliage)
+  return group
+}
+
+// A single craggy peak (low-poly cone, radial segment count varied for a
+// less uniform silhouette) with a lighter cap near the top.
+function createMountain(x, z) {
+  const height = 36 + Math.random() * 40
+  const radius = height * (0.55 + Math.random() * 0.25)
+  const segments = 5 + Math.floor(Math.random() * 3)
+  const rock = new THREE.Mesh(new THREE.ConeGeometry(radius, height, segments), SCENERY_MATERIAL.rock)
+  rock.position.y = height / 2
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(radius * 0.35, height * 0.3, segments), SCENERY_MATERIAL.snowCap)
+  cap.position.y = height * 0.9
+  const group = new THREE.Group()
+  group.add(rock, cap)
+  group.position.set(x, 0, z)
+  group.rotation.y = Math.random() * Math.PI * 2
+  return group
+}
+
+// A single small house — a box body under a pyramidal roof.
+function createBuilding(x, z) {
+  const w = 3 + Math.random() * 3
+  const d = 3 + Math.random() * 3
+  const h = 3 + Math.random() * 4
+  const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), SCENERY_MATERIAL.wall)
+  body.position.y = h / 2
+  const roofHeight = h * 0.55
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.78, roofHeight, 4), SCENERY_MATERIAL.roof)
+  roof.position.y = h + roofHeight / 2
+  roof.rotation.y = Math.PI / 4
+  const group = new THREE.Group()
+  group.add(body, roof)
+  group.position.set(x, 0, z)
+  group.rotation.y = Math.random() * Math.PI * 2
+  return group
+}
+
+// `arenaHalfWidth`/`laneHalf` are config.js's ARENA_HALF_WIDTH/LANE_HALF —
+// the same playfield half-extents createGround sizes itself from, so this
+// scatters scenery in the margin just past them without ever encroaching on
+// the flyable area.
+export function createScenery(arenaHalfWidth, laneHalf) {
+  const group = new THREE.Group()
+  const forestInner = arenaHalfWidth + 6
+  const forestOuter = arenaHalfWidth * 1.5
+
+  const treePositions = []
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 90; i++) {
+      treePositions.push({
+        x: side * (forestInner + Math.random() * (forestOuter - forestInner)),
+        z: -laneHalf * 1.1 + Math.random() * laneHalf * 2.2,
+        scale: 0.8 + Math.random() * 0.9,
+        rot: Math.random() * Math.PI * 2,
+      })
+    }
+  }
+  group.add(createForest(treePositions))
+
+  // Beyond both bases — a backdrop the player never flies far enough to
+  // reach, taller than ALTITUDE_MAX so it reads as a skyline, not terrain.
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 9; i++) {
+      const x = -arenaHalfWidth * 1.4 + Math.random() * arenaHalfWidth * 2.8
+      const z = side * (laneHalf * 1.25 + Math.random() * laneHalf * 0.55)
+      group.add(createMountain(x, z))
+    }
+  }
+
+  // A small village tucked into each side's tree line, roughly level with
+  // the map's midpoint — the only sign of life that isn't one of the two
+  // armies.
+  for (const side of [-1, 1]) {
+    const clusterX = side * (forestInner + 14)
+    for (let i = 0; i < 10; i++) {
+      const x = clusterX + (Math.random() - 0.5) * 26
+      const z = (Math.random() - 0.5) * 70
+      group.add(createBuilding(x, z))
+    }
+  }
+
   return group
 }

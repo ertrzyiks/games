@@ -1,13 +1,13 @@
 import * as THREE from 'three'
 import { SHIELD_DAMAGE_REDUCTION, TOWER_PROTECTED_DAMAGE_REDUCTION } from '../config.js'
 
-// Shared base for every combat entity (hero, creep, tower, base). Holds game
+// Shared base for every combat entity (hero, mob, tower, base). Holds game
 // state; the Three.js mesh is a plain property, not inherited — see
 // .scratch/wando-gogu-arts/map.md for the overall design.
 export class Unit {
   constructor({ team, kind, hp, damage, attackRange, attackIntervalMs, mesh, speed = 0 }) {
     this.team = team
-    this.kind = kind // 'hero' | 'creep' | 'tower' | 'base'
+    this.kind = kind // 'hero' | 'mob' | 'tower' | 'base'
     this.maxHp = hp
     this.hp = hp
     this.shield = 0
@@ -22,14 +22,19 @@ export class Unit {
     // A bounding-sphere radius of the mesh's own geometry — ai.js's
     // findForwardTarget adds this to its hit tolerance, so a shot that
     // visually clips a big target (a tower or base is much wider than a
-    // hero/creep) still registers, not just one aimed at its exact center
+    // hero/mob) still registers, not just one aimed at its exact center
     // point. Computed generically from whatever mesh/group was built, so it
     // never needs manual upkeep if a visual changes size.
     this.hitRadius = new THREE.Box3().setFromObject(mesh).getBoundingSphere(new THREE.Sphere()).radius
     this.speed = speed
     this.alive = true
     this.lastAttackAt = -Infinity
-    this.target = null
+    // Set by blockLibrary.js's Acquire Nearest Enemy action whenever it
+    // finds someone (cleared to null when it doesn't) — persists past this
+    // tick, unlike the per-tick ctx.target blackboard, so another unit's
+    // own tree can ask "is this candidate currently targeting a tower?" via
+    // Acquire's attackingKind filter.
+    this.currentTarget = null
     this.lastDamagedBy = null // who most recently hit this unit — see World.awardGold
     // Only ever set on the player's hero, by main.js, while the dev-only AI
     // debug mode is active — she's frozen and can't bounce off collisions

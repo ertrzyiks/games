@@ -37,8 +37,8 @@ function clamp(v, lo, hi) {
 }
 
 // A hero — player-controlled (Wando) or bot-controlled. Heroes move freely in
-// X/Z, unlike lane-locked creeps (see .scratch/wando-gogu-arts/issues/02-heroes.md
-// and 05-ai-behavior.md). Shares the same attack/movement AI loop as creeps
+// X/Z, unlike lane-locked mobs (see .scratch/wando-gogu-arts/issues/02-heroes.md
+// and 05-ai-behavior.md). Shares the same attack/movement AI loop as mobs
 // (see ../ai.js) except for how its advance/move target is sourced.
 export class Hero extends Unit {
   constructor(role, team, spawnX, spawnZ, { isPlayer = false, isAce = false } = {}) {
@@ -85,8 +85,10 @@ export class Hero extends Unit {
       attachHealthBar(this, 1.6)
     }
     if (!isPlayer && !isAce) {
-      // Bot heroes fly like the player (ai.js's botHeroStep) — see
-      // config.js's BOT_HERO_MIN_SPEED/BOT_HERO_MIN_ATTACK_RANGE.
+      // Bot heroes fly like the player (their own decision tree —
+      // aiTrees/trees/bot-hero-default.json — flies them via flyForward
+      // the same way) — see config.js's
+      // BOT_HERO_MIN_SPEED/BOT_HERO_MIN_ATTACK_RANGE.
       this.speed = Math.max(this.speed, BOT_HERO_MIN_SPEED)
       this.attackRange = Math.max(this.attackRange, BOT_HERO_MIN_ATTACK_RANGE)
     }

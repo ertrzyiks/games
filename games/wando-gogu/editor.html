@@ -104,11 +104,133 @@
         color: #8fa0b8;
         min-width: 140px;
       }
+      #editor-body {
+        flex: 1;
+        display: flex;
+        min-height: 0;
+      }
       #canvas-wrap {
         position: relative;
         flex: 1;
         overflow: auto;
         background: radial-gradient(circle, #1a202c 1px, transparent 1px) 0 0 / 22px 22px, #11161f;
+      }
+      /* Simulate mode (editorMain.js): a live sandbox to the right of the
+         tree — place units, watch the currently-edited tree run against
+         them each frame, and see which nodes it actually hit. Hidden until
+         "Simulate" is clicked. */
+      #sim-panel {
+        flex: none;
+        width: 400px;
+        display: none;
+        flex-direction: column;
+        background: #161c28;
+        border-left: 1px solid #2a3344;
+      }
+      #sim-panel.open {
+        display: flex;
+      }
+      #sim-toolbar {
+        flex: none;
+        padding: 10px;
+        border-bottom: 1px solid #2a3344;
+      }
+      #sim-toolbar .sim-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 8px;
+        flex-wrap: wrap;
+      }
+      #sim-toolbar label {
+        font-size: 11px;
+        color: #8fa0b8;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+      }
+      /* Always the tree currently open in the editor — simulate mode has
+         no separate "which tree" selector of its own, precisely so this
+         can never drift from what you're actually editing. */
+      #sim-testing-label {
+        font-size: 13px;
+        font-weight: bold;
+        color: #5ad1ff;
+      }
+      /* The primary (under-test) unit's own currentTarget, refreshed every
+         simulated tick — same field the Acquire Nearest Enemy block's new
+         attackingKind filter reads on other units (see Unit.js). */
+      #sim-target-label {
+        font-size: 12px;
+        color: #3ddc73;
+      }
+      #sim-toolbar select {
+        background: #1c2433;
+        border: 1px solid #2a3344;
+        color: #e8ecf1;
+        border-radius: 6px;
+        padding: 4px 6px;
+        font-size: 12px;
+        flex: 1;
+        min-width: 0;
+      }
+      #sim-toolbar button {
+        background: #2a3344;
+        border: 1px solid #3a4356;
+        color: #e8ecf1;
+        border-radius: 6px;
+        padding: 4px 8px;
+        font-size: 11px;
+      }
+      #sim-toolbar button.sim-team.active-ally {
+        background: #2a4a8a;
+        border-color: #5ad1ff;
+      }
+      #sim-toolbar button.sim-team.active-enemy {
+        background: #7a2a2a;
+        border-color: #ff5a5a;
+      }
+      #sim-toolbar button.sim-place.armed {
+        border-color: #3ddc73;
+        box-shadow: 0 0 0 1px #3ddc73;
+      }
+      #sim-toolbar button.danger {
+        background: #4a2020;
+        border-color: #7a3030;
+      }
+      #sim-canvas-wrap {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: auto;
+        background: #0c0f16;
+      }
+      #sim-canvas {
+        background: #11161f;
+        border: 1px solid #2a3344;
+        cursor: crosshair;
+      }
+      #sim-legend {
+        flex: none;
+        padding: 6px 10px;
+        font-size: 10px;
+        color: #5a6472;
+        border-top: 1px solid #2a3344;
+      }
+      /* Live "this node ran this tick" highlight while simulating — a fill,
+         not another border color, so it reads as a distinct, temporary
+         signal from the kind dot above instead of one more outline color.
+         Green = ran AND succeeded (e.g. Seek actually moved toward
+         something). Amber = reached but failed — no target, on cooldown,
+         etc. — so it's visually obvious when a node did nothing despite
+         lighting up. */
+      .node.sim-active {
+        background: #163a24;
+        box-shadow: 0 0 0 2px #3ddc73;
+      }
+      .node.sim-failed {
+        background: #3a2a16;
+        box-shadow: 0 0 0 2px #ffb039;
       }
       #canvas {
         position: relative;
@@ -133,21 +255,39 @@
         user-select: none;
         cursor: grab;
       }
-      .node.root {
-        border-color: #ffcc33;
-      }
-      .node.kind-composite {
-        border-color: #5ad1ff;
-      }
-      .node.kind-condition {
-        border-color: #ffd23f;
-      }
-      .node.kind-action {
-        border-color: #3ddc73;
-      }
       .node .label {
         font-weight: bold;
         margin-bottom: 4px;
+      }
+      /* Kind is marked by a small dot before the label instead of
+         recoloring the whole node border — the border stays one neutral
+         color for every node, so the canvas doesn't turn into four
+         competing outline colors once a tree has any size to it. */
+      .node .label::before {
+        content: '';
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        margin-right: 6px;
+        vertical-align: middle;
+        background: #8fa0b8;
+      }
+      .node.kind-composite .label::before {
+        background: #5ad1ff;
+      }
+      .node.kind-condition .label::before {
+        background: #ffd23f;
+      }
+      .node.kind-action .label::before {
+        background: #3ddc73;
+      }
+      .node.root .label {
+        color: #ffcc33;
+      }
+      .node.locked {
+        cursor: default;
+        border-color: #ffcc33;
       }
       .info-icon {
         display: inline-block;
@@ -251,12 +391,44 @@
         <select id="tree-select"></select>
         <button id="new-tree-btn">New Tree</button>
         <button id="save-tree-btn" class="primary">Save Tree</button>
+        <button id="simulate-btn">▶ Simulate</button>
         <div class="spacer"></div>
         <span id="status"></span>
       </div>
-      <div id="canvas-wrap">
-        <div id="canvas">
-          <svg id="wires"></svg>
+      <div id="editor-body">
+        <div id="canvas-wrap">
+          <div id="canvas">
+            <svg id="wires"></svg>
+          </div>
+        </div>
+        <div id="sim-panel">
+          <div id="sim-toolbar">
+            <div class="sim-row">
+              <span id="sim-testing-label">Testing: —</span>
+            </div>
+            <div class="sim-row">
+              <span id="sim-target-label">Target: —</span>
+            </div>
+            <div class="sim-row">
+              <label>Stat profile</label>
+              <select id="sim-role-select"></select>
+            </div>
+            <div class="sim-row" id="sim-place-row"></div>
+            <div class="sim-row">
+              <button id="sim-team-ally" class="sim-team">Place as Ally</button>
+              <button id="sim-team-enemy" class="sim-team">Place as Enemy</button>
+              <div class="spacer"></div>
+              <button id="sim-remove-btn" class="danger">Remove Selected</button>
+              <button id="sim-clear-btn" class="danger">Clear Placed</button>
+              <button id="sim-stop-btn">■ Stop</button>
+            </div>
+          </div>
+          <div id="sim-canvas-wrap">
+            <canvas id="sim-canvas" width="360" height="480"></canvas>
+          </div>
+          <div id="sim-legend">
+            Click a unit button then click the field to place it. Drag a placed unit to move it, click it then "Remove Selected" to delete it. On the tree canvas: green = this node ran and succeeded this tick, amber = it ran but failed (no effect — no target, on cooldown, etc).
+          </div>
         </div>
       </div>
       <div id="assignments-panel"></div>

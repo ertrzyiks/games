@@ -59,7 +59,7 @@ const BOOST_FLAME_SIDE_OFFSET = 0.45
 const BOOST_FLAME_BACK_OFFSET = 1.1
 
 // Visual feedback for an attack — every attack in the game routes through
-// here (see ai.js), not just the player's, so bot-vs-bot and creep fights
+// here (see ai.js), not just the player's, so bot-vs-bot and mob fights
 // are legible too. Ranged units (attackRange > 4) get a small travelling
 // projectile; melee units get a brief emissive flash on their target.
 export function createEffectsSystem(scene) {

@@ -20,7 +20,7 @@ function noseForward(geometry) {
 }
 
 // Mob: a hover speeder — capsule body, side pods, twin fins, underglow.
-export function creep(team) {
+export function mob(team) {
   const m = materials(team)
   const g = new THREE.Group()
   g.add(mesh(new THREE.CapsuleGeometry(0.26, 0.7, 4, 12), m.hullSmooth, { pos: [0, 0.52, 0], rot: [Math.PI / 2, 0, 0], scale: [1.35, 1, 0.72] }))

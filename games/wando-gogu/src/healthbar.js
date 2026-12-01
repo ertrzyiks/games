@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { TEAM } from './config.js'
 
-// Floating HP bars over towers, creeps, and bot heroes (not Wando — her own
+// Floating HP bars over towers, mobs, and bot heroes (not Wando — her own
 // mesh is invisible in the cockpit view). Every bar shares one geometry and
 // one material per team for both the background and fill planes — only
 // position/scale differ per instance — to stay cheap with many units on

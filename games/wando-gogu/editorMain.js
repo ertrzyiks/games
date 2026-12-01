@@ -5,7 +5,26 @@
 // onto another node to make that the parent (appends to its children
 // array). Composite node types (sequence/selector/all) can have any number
 // of children, evaluated in array order — see src/aiTrees/interpreter.js.
-import { BLOCK_CATALOG } from './src/aiTrees/blockLibrary.js'
+import * as THREE from 'three'
+import { BLOCK_CATALOG, STATUS } from './src/aiTrees/blockLibrary.js'
+import { runTree } from './src/aiTrees/interpreter.js'
+import { getTreeForUnitType } from './src/aiTrees/registry.js'
+import {
+  TEAM,
+  otherTeam,
+  HERO_ROLES,
+  HERO_STATS,
+  HERO_ABILITY,
+  ENEMY_ACE_STATS,
+  MOB_STATS,
+  TOWER_STATS,
+  BASE_STATS,
+  STEER_TURN_RATE,
+  PITCH_LIMIT,
+  TURBO_SPEED_MULTIPLIER,
+  SHIELD_DAMAGE_REDUCTION,
+  TOWER_PROTECTED_DAMAGE_REDUCTION,
+} from './src/config.js'
 
 const BLOCKS_BY_ID = Object.fromEntries(BLOCK_CATALOG.map((b) => [b.id, b]))
 
@@ -14,6 +33,36 @@ let rootId = null
 let currentTreeId = null
 let currentTreeName = ''
 let nextId = 1
+
+// Tidy-tree layout constants — depth -> x (so an edge only ever runs
+// strictly left to right, deeper nodes further right) and a dedicated
+// vertical band per subtree -> y (see tidyLayout, below). Declared here
+// (rather than down by tidyLayout) so the fixed root's own position, right
+// below, can line up with where depth 0 lands.
+const LAYOUT_LEFT_MARGIN = 80
+const LAYOUT_COLUMN_WIDTH = 230
+const LAYOUT_TOP_MARGIN = 40
+const LAYOUT_ROW_GAP = 24
+
+// The tree's root is a single fixed node, not something picked via a
+// "Set As Root" button — every tree has exactly one, always type "all" (run
+// every child regardless of success/failure), permanently at this id and
+// position so it can't be dragged, deleted, or reparented out from under
+// the tree. To make a node part of the tree, connect it (or a chain leading
+// to it) onto this node the same way you'd connect onto any other composite.
+const ROOT_ID = 'ROOT'
+const ROOT_X = LAYOUT_LEFT_MARGIN
+const ROOT_Y = LAYOUT_TOP_MARGIN
+
+// Guarantees `nodes` has the fixed root node and `rootId` points at it —
+// called for a brand-new tree and as the landing spot for whatever a
+// loaded tree's own top node turns out to be (see loadTreeFromJson).
+function ensureRootNode() {
+  if (!nodes.has(ROOT_ID)) {
+    nodes.set(ROOT_ID, { id: ROOT_ID, type: 'all', block: null, params: {}, children: [], x: ROOT_X, y: ROOT_Y })
+  }
+  rootId = ROOT_ID
+}
 
 const canvas = document.getElementById('canvas')
 const wiresSvg = document.getElementById('wires')
@@ -95,6 +144,50 @@ function buildPalette() {
   }
 }
 
+// Fixed box size assumption used throughout this file's layout code (the
+// same 190px width renderWires and tidyLayout already assume) — params push
+// a node taller, so the estimate grows with how many it has instead of a
+// single flat height that undercounts and lets param-heavy nodes overlap
+// the row below them.
+const NODE_WIDTH = 190
+function estimatedNodeHeight(node) {
+  const def = BLOCKS_BY_ID[node.type] || BLOCKS_BY_ID[node.block]
+  return 54 + (def?.params?.length || 0) * 26
+}
+
+function nodeBox(node) {
+  return { x: node.x, y: node.y, w: NODE_WIDTH, h: estimatedNodeHeight(node) }
+}
+
+function boxesOverlap(a, b) {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
+}
+
+// Keeps "no two nodes overlap" true after placing/moving a single node:
+// nudges it straight down, just past whatever it still overlaps, until
+// clear of every other node. Doesn't touch anyone else's position, so a
+// manual drag only ever gets deflected the minimum needed instead of the
+// whole tree re-flowing around it.
+const OVERLAP_GAP = 16
+function resolveOverlap(id) {
+  const node = nodes.get(id)
+  if (!node) return
+  let moved = true
+  let guard = 0
+  while (moved && guard++ < 200) {
+    moved = false
+    const box = nodeBox(node)
+    for (const other of nodes.values()) {
+      if (other.id === id) continue
+      if (boxesOverlap(box, nodeBox(other))) {
+        node.y = nodeBox(other).y + nodeBox(other).h + OVERLAP_GAP
+        moved = true
+        break
+      }
+    }
+  }
+}
+
 function addNode(blockId, x, y) {
   const def = BLOCKS_BY_ID[blockId]
   if (!def) return
@@ -103,7 +196,7 @@ function addNode(blockId, x, y) {
   for (const p of def.params) params[p.key] = p.default
   const node = { id, type: def.kind === 'composite' ? blockId : def.kind, block: def.kind === 'composite' ? null : blockId, params, children: [], x, y }
   nodes.set(id, node)
-  if (!rootId) rootId = id
+  resolveOverlap(id)
   renderAll()
   return id
 }
@@ -113,6 +206,27 @@ function findParent(id) {
     if (node.children.includes(id)) return node
   }
   return null
+}
+
+// Swaps `id` with the sibling `delta` positions away in its parent's
+// `children` array — the actual execution order (sequence/selector try
+// children in this order and stop at the first failure/success; `all`
+// still runs them in this order, which matters whenever an earlier one
+// sets state — e.g. Acquire's target — a later one reads). A no-op past
+// either end, and for the root (no parent to reorder within).
+function moveSibling(id, delta) {
+  const parent = findParent(id)
+  if (!parent) return
+  const i = parent.children.indexOf(id)
+  const j = i + delta
+  if (j < 0 || j >= parent.children.length) return
+  ;[parent.children[i], parent.children[j]] = [parent.children[j], parent.children[i]]
+  // Swapping the data alone wouldn't move anything on screen — snap the
+  // whole canvas back into the tidy depth-column arrangement so the new
+  // order is immediately visible (band position increases with children
+  // index — see tidyLayout), not just reflected in the edge numbers.
+  tidyLayout()
+  renderAll()
 }
 
 // Small floating menu (palette, grouped the same way as the sidebar one)
@@ -203,29 +317,106 @@ function loadTreeFromJson(data) {
     return id
   }
 
-  rootId = data.root ? walk(data.root) : null
-  // Simple auto-layout for any node the saved layout didn't cover (e.g. a
-  // tree saved before layout existed, or hand-written starter JSON).
-  autoLayoutMissing()
+  const loadedRootId = data.root ? walk(data.root) : null
+  // Fold whatever the loaded JSON's top node was into the fixed ROOT node.
+  // Older/hand-written trees (see tower-default.json) saved an arbitrary
+  // node — often not even type "all" — as the top of the tree; a tree saved
+  // since this fixed root was introduced already has `ROOT` as that top
+  // node's id. Reuse it in place when it's already the right shape, or wrap
+  // it as ROOT's one child otherwise, so a loaded tree's behavior never
+  // changes just from gaining the fixed root.
+  if (loadedRootId === ROOT_ID) {
+    rootId = ROOT_ID
+    const root = nodes.get(ROOT_ID)
+    root.x = ROOT_X
+    root.y = ROOT_Y
+  } else if (loadedRootId && nodes.get(loadedRootId).type === 'all') {
+    const node = nodes.get(loadedRootId)
+    nodes.delete(loadedRootId)
+    node.id = ROOT_ID
+    node.x = ROOT_X
+    node.y = ROOT_Y
+    nodes.set(ROOT_ID, node)
+    rootId = ROOT_ID
+  } else {
+    ensureRootNode()
+    const root = nodes.get(ROOT_ID)
+    root.children = loadedRootId ? [loadedRootId] : []
+  }
+  // Lay the whole tree out fresh every time it's opened — position is
+  // derived from the tree's own shape (depth, children order), not
+  // preserved from a stale save (see tidyLayout), so the edge-order badges
+  // always agree with top-to-bottom position right from the first render,
+  // not just after an explicit reorder. Runs only here, on load, not on
+  // every render: a manual drag during the current session is unaffected.
+  tidyLayout()
   currentTreeId = data.id
   currentTreeName = data.name
   renderAll()
+  syncSimToCurrentTree()
 }
 
-function autoLayoutMissing() {
+// How many vertical px a subtree needs, in real (param-count-aware) node
+// heights rather than a fixed per-node unit — a leaf needs its own
+// estimatedNodeHeight (see NODE_WIDTH, above) plus a gap, a composite needs
+// the sum of its children's (its own box, estimated or not, always fits
+// inside that — see place's `total >= ownHeight` below). Using real heights
+// here, instead of a single flat band height for every node, is what makes
+// the reservations actually non-overlapping for a param-heavy node like
+// Acquire Nearest Enemy or Seek — a flat band shorter than such a node's
+// real height let it spill into the next sibling's band, which is what was
+// producing crossed edges once resolveOverlap's sweep (below) then shoved
+// the spilling node down and out of its tidy slot.
+function subtreeHeight(id, cache) {
+  if (cache.has(id)) return cache.get(id)
+  const node = nodes.get(id)
+  const ownHeight = estimatedNodeHeight(node) + LAYOUT_ROW_GAP
+  const height = node.children.length
+    ? Math.max(ownHeight, node.children.reduce((sum, c) => sum + subtreeHeight(c, cache), 0))
+    : ownHeight
+  cache.set(id, height)
+  return height
+}
+
+// Tidy-tree layout, using the LAYOUT_* constants declared up top alongside
+// the fixed root. depth -> x (so an edge only ever runs strictly left to
+// right, deeper nodes further right) and a dedicated, non-overlapping
+// vertical band per subtree -> y, centered over whatever it contains (so a
+// parent sits between its first and last child) and assigned in the same
+// order as `children` — first child always ends up above the second, etc.
+// (see moveSibling and the edge-order badges in renderWires) — so position
+// always agrees with the order badges, both right after a reorder and the
+// first time a tree is opened. Both x and y are fully recomputed every
+// time this runs, from the tree's own shape (depth, children order), not
+// preserved from a stale save — a node's canvas position is derived data,
+// not something to remember across loads. Dragging during a live session
+// is unaffected (tidyLayout only ever runs at load and right after a
+// reorder click, never on every render, so it never fights a drag in
+// progress) — it just doesn't survive the next load or reorder.
+function tidyLayout() {
   if (!rootId) return
+  const heightCache = new Map()
   const seen = new Set()
-  function place(id, depth, slot) {
+  function place(id, depth, top) {
     if (seen.has(id)) return
     seen.add(id)
     const node = nodes.get(id)
-    if (node.x === undefined || node.x === null || (node.x === 80 && node.y === 80 && depth > 0)) {
-      node.x = 60 + depth * 230
-      node.y = 40 + slot * 120
+    const total = subtreeHeight(id, heightCache)
+    const ownHeight = estimatedNodeHeight(node)
+    node.x = LAYOUT_LEFT_MARGIN + depth * LAYOUT_COLUMN_WIDTH
+    node.y = top + (total - ownHeight) / 2
+    let childTop = top
+    for (const childId of node.children) {
+      place(childId, depth + 1, childTop)
+      childTop += subtreeHeight(childId, heightCache)
     }
-    node.children.forEach((childId, i) => place(childId, depth + 1, slot + i * 0.001 + i))
   }
-  place(rootId, 0, 0)
+  place(rootId, 0, LAYOUT_TOP_MARGIN)
+  // Belt-and-suspenders: a bug in the height estimate (see
+  // estimatedNodeHeight) could still in principle undercount and leave two
+  // reserved bands overlapping. Sweep every node through the same
+  // single-node resolver addNode/drag use.
+  for (const id of nodes.keys()) resolveOverlap(id)
 }
 
 function nodeToJson(id) {
@@ -266,16 +457,17 @@ function paramFieldHtml(node, paramDef) {
 }
 
 function renderNode(node) {
+  const isRoot = node.id === ROOT_ID
   const def = BLOCKS_BY_ID[node.type] || BLOCKS_BY_ID[node.block]
   const el = document.createElement('div')
-  el.className = `node kind-${def?.kind || 'composite'}${node.id === rootId ? ' root' : ''}`
+  el.className = `node kind-${def?.kind || 'composite'}${isRoot ? ' root locked' : ''}`
   el.style.left = `${node.x}px`
   el.style.top = `${node.y}px`
   el.dataset.id = node.id
 
   const label = document.createElement('div')
   label.className = 'label'
-  label.textContent = (node.id === rootId ? '★ ' : '') + (def ? def.label : node.type)
+  label.textContent = (isRoot ? '🔒 ROOT — ' : '') + (def ? def.label : node.type)
   if (def?.description) {
     const info = document.createElement('span')
     info.className = 'info-icon'
@@ -295,13 +487,15 @@ function renderNode(node) {
     el.appendChild(field)
   }
 
-  const delBtn = document.createElement('button')
-  delBtn.className = 'delete-btn'
-  delBtn.textContent = '×'
-  delBtn.title = 'Delete this node and its subtree'
-  delBtn.addEventListener('pointerdown', (e) => e.stopPropagation())
-  delBtn.addEventListener('click', () => deleteSubtree(node.id))
-  el.appendChild(delBtn)
+  if (!isRoot) {
+    const delBtn = document.createElement('button')
+    delBtn.className = 'delete-btn'
+    delBtn.textContent = '×'
+    delBtn.title = 'Delete this node and its subtree'
+    delBtn.addEventListener('pointerdown', (e) => e.stopPropagation())
+    delBtn.addEventListener('click', () => deleteSubtree(node.id))
+    el.appendChild(delBtn)
+  }
 
   const addBtn = document.createElement('button')
   addBtn.className = 'delete-btn'
@@ -312,50 +506,102 @@ function renderNode(node) {
   addBtn.addEventListener('click', (e) => openBlockPicker(e, node.id))
   el.appendChild(addBtn)
 
-  if (node.id !== rootId) {
+  // Execution order comes from a parent's `children` array index, not from
+  // canvas position — dragging a node around only moves where it's drawn.
+  // These are the only way to actually reorder siblings (e.g. an Acquire
+  // before the Seek that reads what it found), since reparenting via the
+  // "in" port always appends at the end of the new parent's list.
+  const parentForOrder = findParent(node.id)
+  if (parentForOrder) {
+    const idx = parentForOrder.children.indexOf(node.id)
+    const upBtn = document.createElement('button')
+    upBtn.className = 'delete-btn'
+    upBtn.style.cssText = `left:-8px;right:auto;background:#2a3344${idx === 0 ? ';opacity:0.35;cursor:default' : ''}`
+    upBtn.textContent = '▲'
+    upBtn.title = 'Move earlier among its siblings (runs sooner)'
+    upBtn.disabled = idx === 0
+    upBtn.addEventListener('pointerdown', (e) => e.stopPropagation())
+    upBtn.addEventListener('click', () => moveSibling(node.id, -1))
+    el.appendChild(upBtn)
+
+    const downBtn = document.createElement('button')
+    downBtn.className = 'delete-btn'
+    const isLast = idx === parentForOrder.children.length - 1
+    downBtn.style.cssText = `left:16px;right:auto;background:#2a3344${isLast ? ';opacity:0.35;cursor:default' : ''}`
+    downBtn.textContent = '▼'
+    downBtn.title = 'Move later among its siblings (runs later)'
+    downBtn.disabled = isLast
+    downBtn.addEventListener('pointerdown', (e) => e.stopPropagation())
+    downBtn.addEventListener('click', () => moveSibling(node.id, 1))
+    el.appendChild(downBtn)
+  }
+
+  if (!isRoot) {
     const inPort = document.createElement('div')
     inPort.className = 'port in'
     inPort.title = 'Drag onto another node to make it this node\'s parent'
     inPort.addEventListener('pointerdown', (e) => startConnectionDrag(e, node.id))
     el.appendChild(inPort)
   }
-  const rootBtn = document.createElement('button')
-  rootBtn.className = 'palette-block'
-  rootBtn.style.cssText = 'margin-top:6px;padding:3px 6px;font-size:10px'
-  rootBtn.textContent = node.id === rootId ? 'Is Root' : 'Set As Root'
-  rootBtn.addEventListener('pointerdown', (e) => e.stopPropagation())
-  rootBtn.addEventListener('click', () => {
-    rootId = node.id
-    renderAll()
-  })
-  el.appendChild(rootBtn)
 
-  el.addEventListener('pointerdown', (e) => startNodeDrag(e, node.id))
+  if (!isRoot) el.addEventListener('pointerdown', (e) => startNodeDrag(e, node.id))
   canvas.appendChild(el)
 }
 
+// Right-angle "elbow" edges (parent's right-middle -> straight across ->
+// straight down/up -> straight across -> child's left-middle) instead of a
+// flowing bezier — plainer to read once every depth is already a single
+// vertical column (see tidyLayout), and each gets a small numbered badge at
+// its child end showing that child's 1-based position in the parent's
+// `children` array — the actual execution order (see moveSibling) — right
+// where it's unambiguous which sibling it belongs to.
 function renderWires() {
   wiresSvg.innerHTML = ''
   for (const node of nodes.values()) {
-    for (const childId of node.children) {
+    node.children.forEach((childId, i) => {
       const child = nodes.get(childId)
-      if (!child) continue
-      const x1 = node.x + 95
-      const y1 = node.y + 54
-      const x2 = child.x + 95
-      const y2 = child.y
-      const line = document.createElementNS('http://www.w3.org/2000/svg', 'path')
-      const midY = (y1 + y2) / 2
-      line.setAttribute('d', `M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`)
-      line.setAttribute('stroke', '#5ad1ff')
-      line.setAttribute('stroke-width', '2')
-      line.setAttribute('fill', 'none')
-      wiresSvg.appendChild(line)
-    }
+      if (!child) return
+      const x1 = node.x + NODE_WIDTH
+      const y1 = node.y + estimatedNodeHeight(node) / 2
+      const x2 = child.x
+      const y2 = child.y + estimatedNodeHeight(child) / 2
+      const elbowX = (x1 + x2) / 2
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+      path.setAttribute('d', `M ${x1} ${y1} L ${elbowX} ${y1} L ${elbowX} ${y2} L ${x2} ${y2}`)
+      path.setAttribute('stroke', '#5ad1ff')
+      path.setAttribute('stroke-width', '2')
+      path.setAttribute('fill', 'none')
+      wiresSvg.appendChild(path)
+
+      // Sits in the open gap between columns, not on the child's own
+      // border — nodes paint over the wires layer (they're later in the
+      // DOM), so a badge placed right at x2 would have its near half
+      // hidden under the node's opaque background.
+      const badgeX = x2 - 11
+      const badge = document.createElementNS('http://www.w3.org/2000/svg', 'circle')
+      badge.setAttribute('cx', badgeX)
+      badge.setAttribute('cy', y2)
+      badge.setAttribute('r', 8)
+      badge.setAttribute('fill', '#0a0f17')
+      badge.setAttribute('stroke', '#5ad1ff')
+      badge.setAttribute('stroke-width', '1.5')
+      wiresSvg.appendChild(badge)
+
+      const label = document.createElementNS('http://www.w3.org/2000/svg', 'text')
+      label.setAttribute('x', badgeX)
+      label.setAttribute('y', y2)
+      label.setAttribute('text-anchor', 'middle')
+      label.setAttribute('dominant-baseline', 'central')
+      label.setAttribute('font-size', '11')
+      label.setAttribute('fill', '#5ad1ff')
+      label.textContent = String(i + 1)
+      wiresSvg.appendChild(label)
+    })
   }
 }
 
 function deleteSubtree(id) {
+  if (id === ROOT_ID) return
   const toDelete = new Set()
   function collect(nid) {
     toDelete.add(nid)
@@ -367,7 +613,6 @@ function deleteSubtree(id) {
     node.children = node.children.filter((c) => !toDelete.has(c))
   }
   toDelete.forEach((nid) => nodes.delete(nid))
-  if (toDelete.has(rootId)) rootId = nodes.keys().next().value || null
   renderAll()
 }
 
@@ -433,6 +678,11 @@ function onDragEnd(e) {
       }
     }
     renderAll()
+  } else if (dragState?.mode === 'move') {
+    // A manual drag can land right on top of another node — pull it clear
+    // instead of leaving the overlap in place.
+    resolveOverlap(dragState.id)
+    renderAll()
   }
   dragState = null
 }
@@ -486,18 +736,19 @@ async function newTree() {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '')
   nodes = new Map()
-  rootId = null
   nextId = 1
+  ensureRootNode()
   currentTreeId = id
   currentTreeName = name
   await fetch(`/api/ai-trees/${id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id, name, root: null, layout: {} }),
+    body: JSON.stringify({ id, name, root: nodeToJson(rootId), layout: buildLayout() }),
   })
   await refreshTreeList(id)
   renderAll()
-  setStatus(`Created "${name}" — add a root node from the palette`)
+  syncSimToCurrentTree()
+  setStatus(`Created "${name}" — drag blocks onto ROOT to build the tree`)
 }
 
 // --- Assignments panel -----------------------------------------------
@@ -547,3 +798,561 @@ window.__editorDebug = {
   getRootId: () => rootId,
   addNode,
 }
+
+// --- Simulate mode -------------------------------------------------------
+//
+// Moves AI tree testing out of the live game entirely (it used to be an
+// in-game "AI Debug" spectator mode) and into a self-contained sandbox
+// here: spawn a unit running whatever tree is currently open, place any
+// other unit kind against it, and watch the tree evaluate against that
+// sandbox every frame — highlighting (in green, via the .sim-active class
+// added in editor.html) exactly the nodes this tick's traversal actually
+// reached. Editing the tree while simulating takes effect immediately
+// (simTick re-serializes the live node graph every frame via nodeToJson),
+// so tweaking a node's params and watching the sandbox react is the point.
+//
+// This sandbox is a plain 2D top-down field, independent of the real
+// game's lane geometry — it only needs to be "real enough" for the tree
+// blocks (acquire/seek/attack/ability/etc.) to behave authentically, which
+// they do by sharing the exact same block implementations
+// (blockLibrary.js) and the same balance numbers (config.js) as the real
+// game. SimUnit below is a from-scratch stand-in for Hero/Mob/Tower/
+// Stronghold — not a subclass of any of them — because those classes build
+// a real three.js mesh (visuals.js) for the live 3D scene, which this 2D
+// canvas has no use for.
+
+const SIM_HALF = { x: 90, z: 120 } // sandbox half-extents; canvas is 360x480, same 0.75 aspect
+
+const ROLE_PRESETS = [
+  { id: 'vanguard', label: 'Hero — Vanguard', kind: 'hero', role: HERO_ROLES.VANGUARD },
+  { id: 'mystic', label: 'Hero — Mystic', kind: 'hero', role: HERO_ROLES.MYSTIC },
+  { id: 'marksman', label: 'Hero — Marksman', kind: 'hero', role: HERO_ROLES.MARKSMAN },
+  { id: 'skirmisher', label: 'Hero — Skirmisher', kind: 'hero', role: HERO_ROLES.SKIRMISHER },
+  { id: 'sentinel', label: 'Hero — Sentinel', kind: 'hero', role: HERO_ROLES.SENTINEL },
+  { id: 'ace', label: 'Hero — Ace', kind: 'hero', role: HERO_ROLES.VANGUARD, isAce: true },
+  { id: 'mob', label: 'Mob', kind: 'mob' },
+  { id: 'tower', label: 'Tower', kind: 'tower' },
+  { id: 'base', label: 'Base', kind: 'base' },
+]
+const PRESETS_BY_ID = Object.fromEntries(ROLE_PRESETS.map((p) => [p.id, p]))
+
+function statsFor(preset) {
+  if (preset.isAce) return ENEMY_ACE_STATS
+  if (preset.kind === 'hero') return HERO_STATS[preset.role]
+  if (preset.kind === 'mob') return MOB_STATS
+  if (preset.kind === 'tower') return TOWER_STATS
+  return BASE_STATS
+}
+
+// A from-scratch stand-in for Hero/Mob/Tower/Stronghold (see header
+// comment above) exposing exactly the surface blockLibrary.js's
+// CONDITIONS/ACTIONS and ai.js's steerToward actually touch. `mesh` is a
+// minimal shim (not a real three.js object) because blockLibrary.js's own
+// ground-unit moveToward reaches through unit.mesh.position/rotation.y the
+// same way the real Unit class does (there, `position` is a getter onto
+// the mesh) — aliasing it to the same Vector3 keeps both access paths in
+// sync for free.
+class SimUnit {
+  constructor(preset, team, x, z) {
+    const stats = statsFor(preset)
+    this.kind = preset.kind
+    this.role = preset.role
+    this.isAce = !!preset.isAce
+    this.isPlayer = false
+    this.team = team
+    this.position = new THREE.Vector3(x, 0, z)
+    this.mesh = { position: this.position, rotation: { y: 0 } }
+    this.yaw = team === TEAM.ALLY ? 0 : Math.PI
+    this.pitch = 0
+    this.steer = { x: 0, y: 0 }
+    this.maxHp = stats.hp
+    this.hp = stats.hp
+    this.shield = 0
+    this.defense = 0
+    this.damage = stats.damage
+    this.attackRange = stats.attackRange
+    this.attackIntervalMs = stats.attackIntervalMs
+    this.speed = stats.speed || 0
+    this.hitRadius = { hero: 1.6, mob: 1, tower: 4, base: 6 }[this.kind] ?? 1.5
+    this.alive = true
+    this.invulnerable = false
+    this.guardedBy = null
+    this.lastDamagedBy = null
+    this.currentTarget = null
+    this.lastAttackAt = -Infinity
+    this.lastAbilityAt = -Infinity
+    this.lastRocketAt = -Infinity
+    this.lastTurboAt = -Infinity
+    this.turboUntil = 0
+    this.damageReductionUntil = 0
+    this.actionLockedUntil = 0
+    this.bounceFromYaw = 0
+    this.bounceToYaw = 0
+    this.bounceStart = -Infinity
+    this.aimTarget = null
+    this.aimStart = 0
+    this.onDeath = null
+    this.ability = this.kind === 'hero' && !this.isAce ? HERO_ABILITY[preset.role] : null
+    // Only heroes are piloted — mobs/towers/bases must NOT have this
+    // property at all (not just a no-op), since blockLibrary.js's seek
+    // block branches on `unit.flyForward` being present to pick steering
+    // vs. walk-straight-there movement, exactly like the real Hero vs.
+    // Mob/Tower/Stronghold class split.
+    if (this.kind === 'hero') {
+      this.flyForward = (dt, now) => {
+        this.yaw += this.steer.x * STEER_TURN_RATE * dt
+        this.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, this.pitch + this.steer.y * STEER_TURN_RATE * dt))
+        const speed = now < this.turboUntil ? this.speed * TURBO_SPEED_MULTIPLIER : this.speed
+        const cosPitch = Math.cos(this.pitch)
+        const forward = new THREE.Vector3(Math.sin(this.yaw) * cosPitch, Math.sin(this.pitch), -Math.cos(this.yaw) * cosPitch)
+        this.position.addScaledVector(forward, speed * dt)
+        this.position.x = Math.max(-SIM_HALF.x, Math.min(SIM_HALF.x, this.position.x))
+        this.position.z = Math.max(-SIM_HALF.z, Math.min(SIM_HALF.z, this.position.z))
+      }
+    }
+  }
+
+  distanceTo(other) {
+    return this.position.distanceTo(other.position)
+  }
+
+  canAttack(now) {
+    return this.alive && now - this.lastAttackAt >= this.attackIntervalMs
+  }
+
+  attack(target, now) {
+    this.lastAttackAt = now
+    target.takeDamage(this.damage, this)
+  }
+
+  canUseAbility(now) {
+    return !!this.ability && now - this.lastAbilityAt >= this.ability.cooldownMs
+  }
+
+  // Mirrors Hero.useAbility exactly (see entities/Hero.js) — same per-role
+  // switch, since bot-hero-default.json's Use Role Ability block is meant
+  // to exercise this for real.
+  useAbility(target, world, now) {
+    if (!this.ability) return
+    this.lastAbilityAt = now
+    switch (this.role) {
+      case HERO_ROLES.VANGUARD:
+        this.shield += 30
+        break
+      case HERO_ROLES.SENTINEL:
+        this.shield += this.ability.shieldAmount
+        break
+      case HERO_ROLES.MARKSMAN:
+        target?.takeDamage(this.ability.damage, this)
+        break
+      case HERO_ROLES.MYSTIC: {
+        const nearby = world.unitsInRadius(this.position, this.ability.radius, otherTeam(this.team))
+        nearby.forEach((u) => u.takeDamage(this.ability.damage, this))
+        break
+      }
+      case HERO_ROLES.SKIRMISHER:
+        if (target) {
+          this.position.x = target.position.x
+          this.position.z = target.position.z
+          target.takeDamage(this.ability.bonusDamage, this)
+        }
+        break
+      default:
+        break
+    }
+  }
+
+  // Mirrors Unit.takeDamage exactly (see entities/Unit.js).
+  takeDamage(amount, attacker) {
+    if (!this.alive || this.invulnerable) return
+    this.lastDamagedBy = attacker
+    if (this.defense > 0) amount *= 1 - this.defense
+    if (performance.now() < this.damageReductionUntil) amount *= 1 - SHIELD_DAMAGE_REDUCTION
+    if (this.guardedBy?.alive) amount *= 1 - TOWER_PROTECTED_DAMAGE_REDUCTION
+    if (this.shield > 0) {
+      const absorbed = Math.min(this.shield, amount)
+      this.shield -= absorbed
+      amount -= absorbed
+    }
+    this.hp -= amount
+    if (this.hp <= 0) {
+      this.hp = 0
+      this.die()
+    }
+  }
+
+  die() {
+    this.alive = false
+    this.onDeath?.(this)
+  }
+
+  // Towers/bases are stationary (no tree ever seeks with one) — only
+  // heroes/mobs advance toward the opposing side when they have nothing
+  // to fight, same as Hero.getAdvanceTarget/Mob.getAdvanceTarget.
+  getAdvanceTarget() {
+    if (this.kind !== 'hero' && this.kind !== 'mob') return null
+    return new THREE.Vector3(0, 0, this.team === TEAM.ALLY ? -SIM_HALF.z : SIM_HALF.z)
+  }
+}
+
+// Mirrors World.nearestEnemyInRadius/unitsInRadius exactly (see World.js) —
+// same filtering semantics, so a tree behaves identically here and in the
+// real game. `effects` is a no-op stand-in for the real visual/audio
+// system: fireRocket's damage still actually lands (the callback runs
+// synchronously instead of after a travel animation), everything else is
+// just skipped since there's no 3D scene to animate it in.
+class SimWorld {
+  constructor() {
+    this.units = []
+    this.effects = {
+      triggerAttackEffect() {},
+      fireRocket(unit, point, onImpact) {
+        onImpact?.()
+      },
+      cancelAimLine() {},
+      updateAimLine() {},
+      startAimLine() {},
+    }
+  }
+
+  allAlive() {
+    return this.units.filter((u) => u.alive)
+  }
+
+  nearestEnemyInRadius(unit, radius, unitType, attackingKind, hpBelowPct) {
+    let nearest = null
+    let nearestDist = radius
+    for (const other of this.allAlive()) {
+      if (other.team === unit.team || other === unit) continue
+      if (unitType && unitType !== 'any') {
+        const matches = unitType === 'player' ? other.isPlayer : other.kind === unitType
+        if (!matches) continue
+      }
+      if (attackingKind && attackingKind !== 'any' && other.currentTarget?.kind !== attackingKind) continue
+      if (hpBelowPct && hpBelowPct !== '100' && (other.hp / other.maxHp) * 100 > Number(hpBelowPct)) continue
+      const dist = unit.distanceTo(other)
+      if (dist <= nearestDist) {
+        nearest = other
+        nearestDist = dist
+      }
+    }
+    return nearest
+  }
+
+  unitsInRadius(position, radius, team) {
+    return this.allAlive().filter((u) => u.team === team && u.position.distanceTo(position) <= radius)
+  }
+}
+
+const simPanel = document.getElementById('sim-panel')
+const simCanvas = document.getElementById('sim-canvas')
+const simCtx = simCanvas.getContext('2d')
+const simTestingLabel = document.getElementById('sim-testing-label')
+const simTargetLabel = document.getElementById('sim-target-label')
+const simRoleSelect = document.getElementById('sim-role-select')
+const simPlaceRow = document.getElementById('sim-place-row')
+const simTeamAllyBtn = document.getElementById('sim-team-ally')
+const simTeamEnemyBtn = document.getElementById('sim-team-enemy')
+const simClearBtn = document.getElementById('sim-clear-btn')
+const simRemoveBtn = document.getElementById('sim-remove-btn')
+const simStopBtn = document.getElementById('sim-stop-btn')
+const simulateBtn = document.getElementById('simulate-btn')
+
+let simActive = false
+let simWorld = null
+let simPrimary = null
+let simOthers = [] // placed non-primary units — survive across stop/start so re-simulating doesn't wipe your test setup
+let simSelected = null
+let simArmedPreset = null // which "place unit" button is currently armed
+let simPlaceTeam = TEAM.ENEMY
+let simDrag = null
+let simRafId = null
+let simLastT = 0
+
+function rebuildSimWorldUnits() {
+  simWorld.units = [simPrimary, ...simOthers].filter(Boolean)
+}
+
+function treeForPlacedUnit(unit) {
+  if (unit.kind === 'base') return null
+  if (unit.kind === 'hero') return unit.isAce ? getTreeForUnitType('ace') : getTreeForUnitType('hero')
+  return getTreeForUnitType(unit.kind)
+}
+
+// Best-effort default for "what kind of unit is this tree actually for" —
+// matches this file's own assignments.json wiring (ace/mob/tower/hero).
+function guessDefaultPresetId() {
+  if (currentTreeId === 'ace-default') return 'ace'
+  if (currentTreeId === 'mob-default') return 'mob'
+  if (currentTreeId === 'tower-default') return 'tower'
+  return 'vanguard'
+}
+
+// The primary simulated unit always runs whatever tree is open in the
+// editor right now (simTick reads rootId/nodes live) — there is no
+// separate "which tree to test" picker in the sim panel, deliberately, so
+// it can never point at a different tree than the one you're looking at.
+// This only keeps the label honest and re-guesses a sensible stat profile
+// (the #sim-role-select dropdown) for the newly-opened tree; the user can
+// still override the profile from the dropdown afterward.
+function updateSimTestingLabel() {
+  if (simTestingLabel) simTestingLabel.textContent = `Testing: ${currentTreeName || '—'}`
+}
+
+function syncSimToCurrentTree() {
+  updateSimTestingLabel()
+  if (!simRoleSelect) return
+  simRoleSelect.value = guessDefaultPresetId()
+  if (simActive) spawnPrimary(simRoleSelect.value)
+}
+
+function spawnPrimary(presetId) {
+  simPrimary = new SimUnit(PRESETS_BY_ID[presetId] || ROLE_PRESETS[0], TEAM.ALLY, 0, 0)
+  rebuildSimWorldUnits()
+}
+
+function startSimulate() {
+  if (!rootId) {
+    setStatus('Add a root node before simulating')
+    return
+  }
+  simActive = true
+  simPanel.classList.add('open')
+  simulateBtn.textContent = '■ Simulating…'
+  simulateBtn.disabled = true
+  simWorld = new SimWorld()
+  simSelected = null
+  updateSimTestingLabel()
+  spawnPrimary(simRoleSelect.value || guessDefaultPresetId())
+  simLastT = performance.now()
+  simRafId = requestAnimationFrame(simTick)
+}
+
+function stopSimulate() {
+  simActive = false
+  if (simRafId) cancelAnimationFrame(simRafId)
+  simRafId = null
+  simPanel.classList.remove('open')
+  simulateBtn.textContent = '▶ Simulate'
+  simulateBtn.disabled = false
+  clearSimHighlights()
+  if (simTargetLabel) simTargetLabel.textContent = 'Target: —'
+}
+
+function clearSimHighlights() {
+  canvas.querySelectorAll('.node.sim-active, .node.sim-failed').forEach((el) => el.classList.remove('sim-active', 'sim-failed'))
+}
+
+// Green (sim-active) means this node ran AND succeeded this tick — for
+// Seek, that means it actually moved/steered toward something. Amber
+// (sim-failed) means it was reached but returned failure (e.g. Seek with
+// no acquired target, or Basic Attack still on cooldown) — reached, but
+// had no effect, which reads very differently from "it did the thing."
+function applySimHighlights(trace) {
+  clearSimHighlights()
+  for (const [id, status] of Object.entries(trace)) {
+    const el = canvas.querySelector(`.node[data-id="${id}"]`)
+    el?.classList.add(status === STATUS.FAILURE ? 'sim-failed' : 'sim-active')
+  }
+}
+
+function simTick() {
+  if (!simActive) return
+  const now = performance.now()
+  const dt = Math.min((now - simLastT) / 1000, 0.1)
+  simLastT = now
+
+  // Re-serialize the live node graph every tick (cheap — these trees are
+  // small) so editing params/structure while simulating takes effect
+  // immediately instead of needing a Save + reload.
+  if (simPrimary?.alive) {
+    const trace = {}
+    runTree(rootId ? nodeToJson(rootId) : null, simPrimary, simWorld, now, dt, trace)
+    applySimHighlights(trace)
+  }
+  for (const u of simOthers) {
+    if (u.alive) runTree(treeForPlacedUnit(u), u, simWorld, now, dt)
+  }
+  updateSimTargetLabel()
+  drawSimCanvas()
+  simRafId = requestAnimationFrame(simTick)
+}
+
+// The primary unit's own currentTarget (see Unit.js/blockLibrary.js's
+// Acquire Nearest Enemy) — the actual live value its tree is reacting to
+// this tick, not just "it's probably chasing whatever's closest."
+function updateSimTargetLabel() {
+  if (!simTargetLabel) return
+  const target = simPrimary?.currentTarget
+  if (!simPrimary?.alive) {
+    simTargetLabel.textContent = 'Target: —'
+  } else if (!target || !target.alive) {
+    simTargetLabel.textContent = 'Target: none'
+  } else {
+    const teamLabel = target.team === TEAM.ALLY ? 'ally' : 'enemy'
+    simTargetLabel.textContent = `Target: ${target.kind} (${teamLabel}, ${Math.round(target.hp)}/${target.maxHp} hp)`
+  }
+}
+
+function worldToCanvas(x, z) {
+  return {
+    cx: ((x + SIM_HALF.x) / (2 * SIM_HALF.x)) * simCanvas.width,
+    cy: ((z + SIM_HALF.z) / (2 * SIM_HALF.z)) * simCanvas.height,
+  }
+}
+
+function canvasToWorld(cx, cy) {
+  return {
+    x: (cx / simCanvas.width) * 2 * SIM_HALF.x - SIM_HALF.x,
+    z: (cy / simCanvas.height) * 2 * SIM_HALF.z - SIM_HALF.z,
+  }
+}
+
+const SIM_TEAM_FILL = { [TEAM.ALLY]: '#5ad1ff', [TEAM.ENEMY]: '#ff5a5a' }
+const SIM_KIND_RADIUS = { hero: 9, mob: 6, tower: 13, base: 16 }
+
+function drawSimCanvas() {
+  const ctx = simCtx
+  ctx.clearRect(0, 0, simCanvas.width, simCanvas.height)
+  ctx.fillStyle = '#5a6472'
+  ctx.font = '10px system-ui'
+  ctx.fillText('↑ enemy side', 6, 11)
+  ctx.fillText('↓ ally side', 6, simCanvas.height - 5)
+
+  // The primary unit's own currentTarget, drawn under everything else so
+  // the unit/target circles still sit on top of the line's endpoints.
+  const primaryTarget = simPrimary?.alive ? simPrimary.currentTarget : null
+  if (primaryTarget?.alive) {
+    const from = worldToCanvas(simPrimary.position.x, simPrimary.position.z)
+    const to = worldToCanvas(primaryTarget.position.x, primaryTarget.position.z)
+    ctx.beginPath()
+    ctx.moveTo(from.cx, from.cy)
+    ctx.lineTo(to.cx, to.cy)
+    ctx.strokeStyle = '#3ddc73'
+    ctx.lineWidth = 1.5
+    ctx.setLineDash([4, 4])
+    ctx.stroke()
+    ctx.setLineDash([])
+  }
+
+  for (const u of simWorld.units) {
+    if (!u.alive) continue
+    const { cx, cy } = worldToCanvas(u.position.x, u.position.z)
+    const r = SIM_KIND_RADIUS[u.kind] || 8
+
+    const rangePx = (u.attackRange / (2 * SIM_HALF.x)) * simCanvas.width
+    ctx.beginPath()
+    ctx.arc(cx, cy, rangePx, 0, Math.PI * 2)
+    ctx.strokeStyle = 'rgba(255,255,255,0.1)'
+    ctx.stroke()
+
+    ctx.beginPath()
+    ctx.arc(cx, cy, r, 0, Math.PI * 2)
+    ctx.fillStyle = SIM_TEAM_FILL[u.team] || '#8fa0b8'
+    ctx.fill()
+    if (u === simSelected || u === simPrimary) {
+      ctx.lineWidth = 2
+      ctx.strokeStyle = u === simSelected ? '#ffcc33' : '#fff'
+      ctx.stroke()
+    }
+
+    const hpFrac = Math.max(0, u.hp / u.maxHp)
+    ctx.fillStyle = '#0c0f16'
+    ctx.fillRect(cx - r, cy + r + 3, r * 2, 3)
+    ctx.fillStyle = hpFrac > 0.3 ? '#3ddc73' : '#ff5a5a'
+    ctx.fillRect(cx - r, cy + r + 3, r * 2 * hpFrac, 3)
+  }
+}
+
+function simCanvasPoint(e) {
+  const rect = simCanvas.getBoundingClientRect()
+  return {
+    cx: ((e.clientX - rect.left) / rect.width) * simCanvas.width,
+    cy: ((e.clientY - rect.top) / rect.height) * simCanvas.height,
+  }
+}
+
+simCanvas.addEventListener('pointerdown', (e) => {
+  if (!simActive) return
+  const { cx, cy } = simCanvasPoint(e)
+  if (simArmedPreset) {
+    const { x, z } = canvasToWorld(cx, cy)
+    simOthers.push(new SimUnit(simArmedPreset, simPlaceTeam, x, z))
+    rebuildSimWorldUnits()
+    return
+  }
+  let picked = null
+  let pickedDist = Infinity
+  for (const u of simWorld.units) {
+    if (!u.alive) continue
+    const { cx: ux, cy: uy } = worldToCanvas(u.position.x, u.position.z)
+    const d = Math.hypot(ux - cx, uy - cy)
+    const r = (SIM_KIND_RADIUS[u.kind] || 8) + 4
+    if (d <= r && d < pickedDist) {
+      picked = u
+      pickedDist = d
+    }
+  }
+  simSelected = picked
+  simDrag = picked
+})
+simCanvas.addEventListener('pointermove', (e) => {
+  if (!simDrag) return
+  const { cx, cy } = simCanvasPoint(e)
+  const { x, z } = canvasToWorld(cx, cy)
+  simDrag.position.x = Math.max(-SIM_HALF.x, Math.min(SIM_HALF.x, x))
+  simDrag.position.z = Math.max(-SIM_HALF.z, Math.min(SIM_HALF.z, z))
+})
+window.addEventListener('pointerup', () => {
+  simDrag = null
+})
+
+function updateSimTeamButtons() {
+  simTeamAllyBtn.classList.toggle('active-ally', simPlaceTeam === TEAM.ALLY)
+  simTeamEnemyBtn.classList.toggle('active-enemy', simPlaceTeam === TEAM.ENEMY)
+}
+
+function buildSimPalette() {
+  simRoleSelect.innerHTML = ROLE_PRESETS.map((p) => `<option value="${p.id}">${p.label}</option>`).join('')
+  simRoleSelect.addEventListener('change', () => {
+    if (simActive) spawnPrimary(simRoleSelect.value)
+  })
+  for (const p of ROLE_PRESETS) {
+    const btn = document.createElement('button')
+    btn.className = 'palette-block sim-place'
+    btn.style.cssText = 'width:auto;margin:0'
+    btn.textContent = p.label
+    btn.addEventListener('click', () => {
+      simArmedPreset = simArmedPreset === p ? null : p
+      simPlaceRow.querySelectorAll('.sim-place').forEach((b) => b.classList.remove('armed'))
+      if (simArmedPreset) btn.classList.add('armed')
+    })
+    simPlaceRow.appendChild(btn)
+  }
+  simTeamAllyBtn.addEventListener('click', () => {
+    simPlaceTeam = TEAM.ALLY
+    updateSimTeamButtons()
+  })
+  simTeamEnemyBtn.addEventListener('click', () => {
+    simPlaceTeam = TEAM.ENEMY
+    updateSimTeamButtons()
+  })
+  updateSimTeamButtons()
+  simClearBtn.addEventListener('click', () => {
+    simOthers = []
+    simSelected = null
+    rebuildSimWorldUnits()
+  })
+  simRemoveBtn.addEventListener('click', () => {
+    if (!simSelected || simSelected === simPrimary) return
+    simOthers = simOthers.filter((u) => u !== simSelected)
+    simSelected = null
+    rebuildSimWorldUnits()
+  })
+  simStopBtn.addEventListener('click', stopSimulate)
+  simulateBtn.addEventListener('click', () => {
+    if (!simActive) startSimulate()
+  })
+}
+
+buildSimPalette()

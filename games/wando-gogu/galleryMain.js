@@ -17,7 +17,7 @@ const IN_GAME = armor
 const FAMILIES = [armor, sleek, drone]
 
 const UNIT_TYPES = [
-  { key: 'creep', label: 'Mob', note: 'lane unit, waves of 10' },
+  { key: 'mob', label: 'Mob', note: 'lane unit, waves of 10' },
   { key: 'fighter', label: 'Fighter', note: 'player + enemy ace' },
   { key: 'tower', label: 'Tower', note: '2 per side' },
   { key: 'base', label: 'Base', note: '1 per side' },

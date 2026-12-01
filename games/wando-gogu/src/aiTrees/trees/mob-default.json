@@ -1,5 +1,5 @@
 {
-  "id": "creep-default",
+  "id": "mob-default",
   "name": "Mob — Chase and Attack",
   "root": {
     "id": "n1",

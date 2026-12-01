@@ -14,7 +14,7 @@ export const blurb = 'Insectoid machines — ducted rotors, ring wings, tripods,
 export const shipBlurb = 'Ring-wing drone — a pod inside a hoop wing, forward mandible guns.'
 
 // Mob: a quad-rotor drone with a sensor eye and landing struts.
-export function creep(team) {
+export function mob(team) {
   const m = materials(team)
   const g = new THREE.Group()
   g.add(mesh(new THREE.SphereGeometry(0.32, 10, 8), m.hull, { pos: [0, 0.58, 0], scale: [1, 0.7, 1.3] }))

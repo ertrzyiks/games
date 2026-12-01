@@ -1,26 +1,26 @@
 import * as THREE from 'three'
 import { Unit } from './Unit.js'
-import { CREEP_STATS, BASE_Z, LANE_WIDTH, LANE_X, LANE_BRANCH_DIST, otherTeam } from '../config.js'
-import { createCreepMesh } from '../visuals.js'
+import { MOB_STATS, BASE_Z, LANE_WIDTH, LANE_X, LANE_BRANCH_DIST, otherTeam } from '../config.js'
+import { createMobMesh } from '../visuals.js'
 import { attachHealthBar } from '../healthbar.js'
 
 // Land-only lane unit — see .scratch/wando-gogu-arts/issues/03-creeps.md. Locked
 // to a fixed X offset (its lane line, `laneX`) so a wave stays readable as a
 // line, unlike heroes which can move freely in X.
-export class Creep extends Unit {
+export class Mob extends Unit {
   // `laneX` is the line it marches along; it may spawn off it (e.g. at the
   // base, x=0, for a side lane) and walks onto it first.
   constructor(team, spawnX, spawnZ, laneX = spawnX) {
-    const mesh = createCreepMesh(team)
+    const mesh = createMobMesh(team)
     mesh.position.set(spawnX, mesh.position.y, spawnZ)
     super({
       team,
-      kind: 'creep',
-      hp: CREEP_STATS.hp,
-      damage: CREEP_STATS.damage,
-      attackRange: CREEP_STATS.attackRange,
-      attackIntervalMs: CREEP_STATS.attackIntervalMs,
-      speed: CREEP_STATS.speed,
+      kind: 'mob',
+      hp: MOB_STATS.hp,
+      damage: MOB_STATS.damage,
+      attackRange: MOB_STATS.attackRange,
+      attackIntervalMs: MOB_STATS.attackIntervalMs,
+      speed: MOB_STATS.speed,
       mesh,
     })
     this.laneX = laneX

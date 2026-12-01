@@ -4,14 +4,12 @@
 // children in order and stops at the first failure; a selector runs its
 // children in order and stops at the first success.
 //
-// `ctx.trace`, when present (only ever set by the dev-only AI debug mode —
-// see main.js/World.js's debugUnit), gets this node's id -> status recorded
-// on the way out. A node left out of the trace simply wasn't reached this
-// tick (e.g. a later selector branch that a success upstream short-
-// circuited) — the debug panel renders that as "not run", distinct from
-// an explicit failure. Recording happens unconditionally when the object
-// exists, but that object is only ever allocated for the one watched unit,
-// so normal play (ctx.trace undefined) pays nothing for it.
+// `ctx.trace`, when present, gets this node's id -> status recorded on the
+// way out. A node left out of the trace simply wasn't reached this tick
+// (e.g. a later selector branch that a success upstream short-circuited).
+// Only editor.html's Simulate mode ever allocates this (to highlight active
+// nodes live while testing a tree); normal play leaves ctx.trace undefined,
+// so it pays nothing for this.
 import { STATUS, CONDITIONS, ACTIONS } from './blockLibrary.js'
 
 export function runNode(node, ctx) {

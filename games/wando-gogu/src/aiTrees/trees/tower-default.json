@@ -2,8 +2,48 @@
   "id": "tower-default",
   "name": "Tower — Telegraphed Attack",
   "root": {
-    "type": "action",
-    "block": "tower-telegraph-attack",
-    "params": { "aimMs": 600 }
+    "id": "n1",
+    "type": "all",
+    "params": {},
+    "children": [
+      {
+        "id": "n4",
+        "type": "selector",
+        "params": {},
+        "children": [
+          {
+            "id": "n5",
+            "type": "condition",
+            "params": {},
+            "block": "has-target",
+            "children": []
+          },
+          {
+            "id": "n2",
+            "type": "action",
+            "params": {
+              "radius": 20,
+              "unitType": "any",
+              "attackingKind": "any",
+              "hpBelowPct": "100"
+            },
+            "block": "acquire-nearest-enemy"
+          }
+        ]
+      },
+      {
+        "id": "n3",
+        "type": "action",
+        "params": { "aimMs": 600 },
+        "block": "tower-telegraph-attack"
+      }
+    ]
+  },
+  "layout": {
+    "n4": { "x": 310, "y": 40 },
+    "n5": { "x": 540, "y": 20 },
+    "n2": { "x": 540, "y": 100 },
+    "n3": { "x": 310, "y": 200 },
+    "n1": { "x": 80, "y": 80 }
   }
 }

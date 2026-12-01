@@ -33,7 +33,7 @@
             "type": "action",
             "params": {
               "radius": 90,
-              "unitType": "creep"
+              "unitType": "mob"
             },
             "block": "acquire-nearest-enemy"
           },

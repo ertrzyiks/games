@@ -3,7 +3,14 @@ import { World } from './World.js'
 import { Hero } from './entities/Hero.js'
 import { Tower } from './entities/Tower.js'
 import { Stronghold } from './entities/Stronghold.js'
-import { createGround, createLanePaths, createPlayerShipMesh, createShopZoneDome, SHIP_CHOICES } from './visuals.js'
+import {
+  createGround,
+  createLanePaths,
+  createPlayerShipMesh,
+  createScenery,
+  createShopZoneDome,
+  SHIP_CHOICES,
+} from './visuals.js'
 import { pickShip } from './shipPicker.js'
 import { createSteeringController } from './input.js'
 import { manualAttack, fireRocket, activateTurbo, activateShield } from './ai.js'
@@ -14,6 +21,7 @@ import {
   TOWER_Z,
   BASE_Z,
   LANE_LENGTH,
+  LANE_HALF,
   LANE_WIDTH,
   LANE_X,
   ARENA_HALF_WIDTH,
@@ -63,6 +71,7 @@ scene.add(sun)
 const ground = createGround(LANE_LENGTH, ARENA_HALF_WIDTH * 2)
 scene.add(ground)
 scene.add(createLanePaths(LANE_X, LANE_LENGTH, LANE_WIDTH, LANE_BRANCH_DIST))
+scene.add(createScenery(ARENA_HALF_WIDTH, LANE_HALF))
 
 const world = new World(scene)
 
@@ -116,7 +125,7 @@ world.addHero(wando)
 
 // The enemy's single aggressive "ace" — its own distinct AI (a decision
 // tree, see aiTrees/) rather than the generic bot-hero chase loop the 2
-// bot heroes below (and every creep) use.
+// bot heroes below (and every mob) use.
 // Spawn randomized the same way as Wando's (randomHeroSpawn) — same rule
 // for both sides, not a player-only perk.
 const aceInitialSpawn = randomHeroSpawn(TEAM.ENEMY)
@@ -125,8 +134,9 @@ world.addHero(new Hero(HERO_ROLES.VANGUARD, TEAM.ENEMY, aceInitialSpawn.x, aceIn
 // 2 bot heroes per side, alongside the player/ace — a ranged Marksman and
 // a tanky Sentinel, one pair patrolling each outer lane (LANE_X's first
 // and last entries; the player/ace roam freely and the center lane is
-// creep-only). Plain aiStep bots (ai.js) like the old pre-ace squadron,
-// not a decision tree — just more bodies in the fight, no special AI.
+// mob-only). Tree-driven like every other AI unit (see World.js's
+// treeFor/aiTrees/trees/bot-hero-default.json), just more bodies in the
+// fight — no special-cased behavior of their own.
 const BOT_HERO_ROLES = [HERO_ROLES.MARKSMAN, HERO_ROLES.SENTINEL]
 const OUTER_LANE_X = [LANE_X[0], LANE_X[LANE_X.length - 1]]
 for (const team of [TEAM.ALLY, TEAM.ENEMY]) {
@@ -144,51 +154,12 @@ window.__debug.hud = hud // debugging/automated smoke tests only
 
 const steering = createSteeringController(renderer)
 
-// Dev-only AI debug mode (hud.js's "🔍 AI Debug" button, DEV-gated there) —
-// spectate instead of piloting Wando: she holds still (reuses the same
-// playerFrozen the shop panel already uses — see isPlayerFrozen below) and
-// her gun/rocket/turbo are locked out, while clicking any creep/tower/the
-// ace watches that unit's decision tree evaluate live in hud.js's panel.
-let debugMode = false
-const debugRaycaster = new THREE.Raycaster()
-
+// AI tree inspection/testing lives entirely in editor.html's Simulate mode
+// now — see .scratch/wando-gogu-arts/issues/09-ai-decision-trees.md. The
+// in-game AI Debug mode this used to gate (spectate + per-unit tree trace)
+// is gone; isPlayerFrozen only ever reflects the shop panel these days.
 function isPlayerFrozen() {
-  return hud.isShopOpen() || debugMode
-}
-
-if (hud.debugButton) {
-  hud.debugButton.addEventListener('pointerdown', () => {
-    debugMode = !debugMode
-    hud.setDebugPanelVisible(debugMode)
-    world.setDebugUnit(null)
-    // She's frozen and can't bounce/dodge while spectating (see
-    // isPlayerFrozen below) — without this she'd just stand there and get
-    // farmed by whatever's still fighting nearby.
-    wando.invulnerable = debugMode
-    if (debugMode) hud.renderDebugUnit(null, null, {})
-  })
-
-  renderer.domElement.addEventListener('pointerdown', (e) => {
-    if (!debugMode) return
-    const rect = renderer.domElement.getBoundingClientRect()
-    const ndc = new THREE.Vector2(
-      ((e.clientX - rect.left) / rect.width) * 2 - 1,
-      -((e.clientY - rect.top) / rect.height) * 2 + 1
-    )
-    debugRaycaster.setFromCamera(ndc, camera)
-    let closest = null
-    let closestDist = Infinity
-    for (const unit of world.allAlive()) {
-      if (unit.isPlayer) continue // nothing to observe — she's piloted, not tree-driven
-      const hits = debugRaycaster.intersectObject(unit.mesh, true)
-      if (hits.length && hits[0].distance < closestDist) {
-        closestDist = hits[0].distance
-        closest = unit
-      }
-    }
-    world.setDebugUnit(closest)
-    hud.renderDebugUnit(closest, closest ? world.treeFor(closest) : null, world.debugTrace)
-  })
+  return hud.isShopOpen()
 }
 
 hud.abilityButton.addEventListener('pointerdown', () => {
@@ -441,12 +412,6 @@ function animate() {
     hud.showMatchOver(world.winner === TEAM.ALLY)
   }
 
-  // Dev-only AI debug panel — re-render every frame so the selected unit's
-  // trace stays live (World.update just refreshed world.debugTrace above).
-  if (debugMode && world.debugUnit) {
-    hud.renderDebugUnit(world.debugUnit, world.treeFor(world.debugUnit), world.debugTrace)
-  }
-
   if (wasAlive && !wando.alive) startCrash(now)
   wasAlive = wando.alive
   if (crash) updateCrash(now, dt)
@@ -563,7 +528,7 @@ function animate() {
 
   hud.setScannerMarks(crash ? [] : computeScannerMarks())
 
-  updateHealthBars([...world.towers, ...world.creeps, ...world.heroes.filter((h) => !h.isPlayer)], camera)
+  updateHealthBars([...world.towers, ...world.mobs, ...world.heroes.filter((h) => !h.isPlayer)], camera)
 
   renderer.render(scene, camera)
 }

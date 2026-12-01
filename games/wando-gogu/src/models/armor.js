@@ -13,7 +13,7 @@ export const blurb = 'Chunky angular hovercraft — faceted plating, hover pads,
 export const shipBlurb = 'Heavy gunship — armored hex fuselage, twin engine pods, wingtip cannons.'
 
 // Mob: a small hover tank with a twin-barrel turret on four glowing pads.
-export function creep(team) {
+export function mob(team) {
   const m = materials(team)
   const g = new THREE.Group()
   // Cross-section (front view) extruded along Z = hull length.

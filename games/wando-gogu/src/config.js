@@ -10,15 +10,15 @@ export const TEAM_COLOR = {
   [TEAM.ENEMY]: 0xd5473a,
 }
 
-// Lane runs along Z. Ally base at +Z, enemy base at -Z. Creeps/heroes advance
+// Lane runs along Z. Ally base at +Z, enemy base at -Z. Mobs/heroes advance
 // toward negative Z if ally, positive Z if enemy.
 // 2026-11-28: lengthened (140 -> 220) specifically to spread the towers
 // further apart — everything else downstream (ground size, hero movement
-// clamp, creep spawn points) derives proportionally from these constants,
+// clamp, mob spawn points) derives proportionally from these constants,
 // so lengthening the lane is the one change needed.
 // 2026-11-29: three parallel lanes instead of one, and a bigger arena
 // (220 -> 300 long). Each side keeps a single base at x=0; the side lanes
-// branch off/rejoin near the bases (see Creep.getAdvanceTarget).
+// branch off/rejoin near the bases (see Mob.getAdvanceTarget).
 export const LANE_LENGTH = 300
 export const LANE_HALF = LANE_LENGTH / 2
 export const LANE_WIDTH = 16
@@ -161,8 +161,9 @@ export const WANDO_STREAM_OFFSET = 1.1
 // a ground-based mirror-match hero.
 export const WANDO_SPEED = 10
 // Bot heroes (every hero except the player and the ace) fly like the
-// player — constant forward flight, never stopping (see ai.js's
-// botHeroStep). Their role speeds/ranges in HERO_STATS were tuned for
+// player — constant forward flight, never stopping (see their own tree,
+// aiTrees/trees/bot-hero-default.json). Their role speeds/ranges in
+// HERO_STATS were tuned for
 // walking up and standing still to fight, so flying bots get at least the
 // player's speed, and a minimum attack range wide enough to land shots on
 // a pass, since they can't stop next to a target.
@@ -183,7 +184,7 @@ export const SHIP_ARCHETYPES = {
   drone: { name: 'Striker', speedMult: 1.0, hpMult: 1.0, damageMult: 1.5 }, // middle speed, high damage
 }
 
-// Flying into any enemy unit, creep, tower, or base is a real collision,
+// Flying into any enemy unit, mob, tower, or base is a real collision,
 // not just the normal attack-range damage trade every other unit resolves
 // at range — see ai.js's aiStep. Bounces her off (deflects her heading
 // away from the obstacle, with a small knockback so she isn't still
@@ -208,20 +209,22 @@ export const COLLISION_BOUNCE_TURN_MS = 450
 export const ALTITUDE_MIN = 1
 export const ALTITUDE_MAX = 28
 
-export const CREEP_STATS = { hp: 55, damage: 9, attackRange: 2, attackIntervalMs: 1000, speed: 4.5 }
-// Minimum center-to-center distance between two creeps — see
-// World._separateCreeps. Creeps are a 0.9-wide box, so 0.55 each (1.1
+// attackRange was 2, then 3.5 — still tight melee. 40 makes mobs a
+// long-range unit instead (further than even a tower's 20), by design.
+export const MOB_STATS = { hp: 55, damage: 9, attackRange: 40, attackIntervalMs: 1000, speed: 4.5 }
+// Minimum center-to-center distance between two mobs — see
+// World._separateMobs. Mobs are a 0.9-wide box, so 0.55 each (1.1
 // total) leaves them just touching rather than visibly overlapping.
-export const CREEP_SEPARATION_RADIUS = 0.55
+export const MOB_SEPARATION_RADIUS = 0.55
 // 2026-11-28: bigger, more frequent waves ("more mobs") — bumped again (was
 // 6/10000ms, before that 3/15000ms) now that spawns also come from towers,
-// not just the base (see World.js's _randomCreepSpawnPoint), spreading the
+// not just the base (see World.js's _randomMobSpawnPoint), spreading the
 // bigger waves across more points on the map instead of bunching them all
 // at one spawn. 2026-11-29: 10 -> 12 with three lanes, split evenly (4 per
 // lane, see World.js's wave spawner).
-export const CREEP_WAVE_SIZE = 12
-export const CREEP_WAVE_INTERVAL_MS = 8000
-export const CREEP_SPAWN_STAGGER_MS = 400
+export const MOB_WAVE_SIZE = 12
+export const MOB_WAVE_INTERVAL_MS = 8000
+export const MOB_SPAWN_STAGGER_MS = 400
 
 // Towers telegraph before firing (tower-default.json's aimMs, currently
 // 600ms — see aiTrees/blockLibrary.js's 'tower-telegraph-attack') so a shot
@@ -248,7 +251,7 @@ export const TOWER_STATS = { hp: 1100, damage: 180, attackRange: 20, attackInter
 // front of it, not softer. Its faster cadence (attackIntervalMs below,
 // vs. the tower's 1400) on top of that makes diving it unsupported a real
 // gamble, not a formality.
-export const BASE_STATS = { hp: 2200, damage: 350, attackRange: 10, attackIntervalMs: 700 }
+export const BASE_STATS = { hp: 2200, damage: 350, attackRange: 20, attackIntervalMs: 700 }
 // The tower nearer a team's own base takes much less damage while the one
 // in front of it (nearer mid, same lane) still stands — can't be sniped/
 // backdoored past an intact front line. See Tower's guardedBy (set in
@@ -260,7 +263,7 @@ export const TOWER_PROTECTED_DAMAGE_REDUCTION = 0.75
 // (module costs 150-350). Towers and the enemy ace are big, rare kills and
 // pay far more than mobs: one tower ~ a Mk2 module. The ace respawns, so it
 // pays a bit less than a tower.
-export const GOLD_FOR_CREEP_KILL = 10
+export const GOLD_FOR_MOB_KILL = 10
 export const GOLD_FOR_TOWER_KILL = 300
 export const GOLD_FOR_ACE_KILL = 200
 // The outer-lane bot heroes (main.js's BOT_HERO_ROLES) — less than the ace.
@@ -306,7 +309,7 @@ export const SHIELD_COOLDOWN_MS = 12000
 // XP awarded on the same last-hit-by-the-player rule as gold (World.js's
 // awardXp, called alongside awardGold at every kill site).
 // Towers/the ace are worth ~27 mobs each (about two levels early on).
-export const XP_FOR_CREEP_KILL = 15
+export const XP_FOR_MOB_KILL = 15
 export const XP_FOR_TOWER_KILL = 400
 export const XP_FOR_ACE_KILL = 400
 export const XP_FOR_HERO_KILL = 200 // outer-lane bot heroes
@@ -400,7 +403,7 @@ export const NEARBY_KILL_SHARE = 0.5
 export const MAX_LOG_ENTRIES = 50
 
 // The single enemy hero (an aggressive "ace") — distinct from the 5 ally
-// hero roles and from the generic creep/bot-hero chase loop entirely:
+// hero roles and from the generic mob/bot-hero chase loop entirely:
 // stronger stats, flies like a plane (ai.js's aceStep steers it the same
 // way Hero.flyForward pilots the player, just AI-driven instead of input-
 // driven), hunts the player specifically from much farther away than the

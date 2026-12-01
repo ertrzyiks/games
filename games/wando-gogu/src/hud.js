@@ -3,7 +3,6 @@
 // overlay. See .scratch/wando-gogu-arts/issues/04-towers-base.md and
 // 06-controls-camera.md.
 import { MODULE_CATALOG, TEAM, ABILITY_IDS, ABILITY_MAX_TIER } from './config.js'
-import { BLOCK_CATALOG } from './aiTrees/blockLibrary.js'
 
 const SLOT_LABEL = { cannon: 'Cannon', armor: 'Armor', engine: 'Engine', utility: 'Utility', consumable: 'Consumable' }
 // Shared between the player-stats panel (below the HP gauge) and the shop
@@ -67,10 +66,29 @@ function moduleCategories(mod) {
   const stats = STAT_FIELD.filter((s) => mod[s.field]).map((s) => s.stat)
   return stats.length ? stats : ['other']
 }
-const DEBUG_BLOCKS_BY_ID = Object.fromEntries(BLOCK_CATALOG.map((b) => [b.id, b]))
-const DEBUG_STATUS_COLOR = { success: '#3ddc73', failure: '#ff5a5a' }
-const DEBUG_NOT_RUN_COLOR = '#4a5468'
-
+// Ship Inventory background art — a top-down blueprint silhouette (nose up,
+// tail down) the 6 slot cells sit over, so the grid reads as an actual
+// loadout diagram instead of a plain list. Generic across ship families
+// (visuals.js's SHIP_CHOICES) rather than matched per-skin — it's a cosmetic
+// schematic, not a literal render of the chosen hull.
+const SHIP_BLUEPRINT_SVG = `<svg viewBox="0 0 200 260" preserveAspectRatio="xMidYMid meet"
+  style="position:absolute;inset:0;width:100%;height:100%;display:block">
+  <defs>
+    <pattern id="bpGrid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <path d="M20 0 L0 0 0 20" fill="none" stroke="#1a3c54" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="200" height="260" fill="url(#bpGrid)"/>
+  <g fill="none" stroke="#4fd8ff" stroke-width="2" stroke-linejoin="round" opacity="0.8">
+    <path d="M100 8 L112 60 L112 160 L104 230 L100 250 L96 230 L88 160 L88 60 Z"/>
+    <path d="M88 130 L18 175 L30 190 L88 162 Z"/>
+    <path d="M112 130 L182 175 L170 190 L112 162 Z"/>
+    <path d="M90 205 L62 230 L72 236 L92 222 Z"/>
+    <path d="M110 205 L138 230 L128 236 L108 222 Z"/>
+    <ellipse cx="100" cy="68" rx="7" ry="16"/>
+    <circle cx="100" cy="245" r="6"/>
+  </g>
+</svg>`
 export function createHud(container) {
   const root = document.createElement('div')
   root.style.cssText =
@@ -326,12 +344,11 @@ export function createHud(container) {
   goldPopupLayer.style.cssText = 'position:absolute;top:32px;right:10px'
   root.appendChild(goldPopupLayer)
 
-  // Dev-only link to the AI decision-tree editor (editor.html) — see
+  // Dev-only link to the AI decision-tree editor (editor.html), which now
+  // also hosts tree inspection/testing itself (its Simulate mode) — see
   // .scratch/wando-gogu-arts/issues/09-ai-decision-trees.md. Vite replaces
   // import.meta.env.DEV with a literal `false` in the production build, so
   // this branch is dead code there and the link never ships to players.
-  let debugButton = null
-  let debugPanel = null
   if (import.meta.env.DEV) {
     const editorLink = document.createElement('a')
     editorLink.textContent = '✎ AI Editor'
@@ -342,26 +359,6 @@ export function createHud(container) {
       'position:absolute;top:52px;right:10px;font-size:11px;color:#9b6bff;' +
       'text-shadow:0 0 3px #000;pointer-events:auto;text-decoration:underline'
     root.appendChild(editorLink)
-
-    // Dev-only AI debug mode (main.js) — spectate instead of playing, click
-    // any unit to watch its decision tree's node-by-node pass/fail live.
-    // Same DEV-only gating/reasoning as the editor link above.
-    debugButton = document.createElement('button')
-    debugButton.textContent = '🔍 AI Debug'
-    debugButton.style.cssText =
-      'position:absolute;top:70px;right:10px;font-size:11px;color:#9b6bff;background:none;' +
-      'border:1px solid #9b6bff;border-radius:4px;padding:2px 6px;pointer-events:auto;cursor:pointer'
-    root.appendChild(debugButton)
-
-    debugPanel = document.createElement('div')
-    // z-index pinned above every other HUD layer (nothing else in this file
-    // sets one, so default DOM-order stacking would otherwise put later-
-    // appended elements like the match-over overlay in front of this).
-    debugPanel.style.cssText =
-      'position:absolute;top:10px;left:10px;z-index:1000;max-width:340px;max-height:80vh;overflow-y:auto;' +
-      'background:rgba(10,15,23,0.92);border:1px solid #3a4356;border-radius:8px;padding:10px;' +
-      'font-size:11px;line-height:1.5;color:#e8ecf1;display:none;pointer-events:auto'
-    root.appendChild(debugPanel)
   }
 
   // Respawn countdown — shown only while Wando's crash sequence is grounded.
@@ -523,7 +520,7 @@ export function createHud(container) {
   root.appendChild(shopButton)
 
   const shopPanel = document.createElement('div')
-  // z-index above every other HUD layer (including debugPanel's 1000) —
+  // z-index above every other HUD layer —
   // several elements (hitMarker, gyroWrap, logWrap, the match-over
   // overlay, …) are appended to `root` *after* this one, which in default
   // DOM-order stacking would otherwise render them on top of the
@@ -642,7 +639,8 @@ export function createHud(container) {
   shopBody.appendChild(shopLeftCol)
 
   // Ship inventory — what's actually mounted in each of the 6 slots right
-  // now, so "what do I have" doesn't require scanning every catalog row's
+  // now, laid out as a grid over a ship blueprint so "what do I have"
+  // reads as a loadout diagram instead of scanning every catalog row's
   // Buy/Equipped button state on the left. Kept in sync by updateShop, the
   // same call main.js already makes every frame for the catalog.
   const shopRightCol = document.createElement('div')
@@ -654,31 +652,51 @@ export function createHud(container) {
   shopLoadout.style.cssText = 'display:flex;flex-direction:column;gap:6px'
   const loadoutTitle = document.createElement('div')
   loadoutTitle.textContent = 'Ship Inventory'
-  loadoutTitle.style.cssText = 'font-weight:bold;font-size:13px;color:#9aa4b2;margin-bottom:2px'
+  loadoutTitle.style.cssText = 'font-weight:bold;font-size:13px;color:#9aa4b2'
   shopLoadout.appendChild(loadoutTitle)
+
+  // The blueprint is the positioning context (position:relative) for both
+  // its own background SVG and the slot grid stacked on top of it — later
+  // DOM siblings paint over earlier ones at the same (static) stacking
+  // level, so the grid simply needs to come after the SVG in markup.
+  const blueprint = document.createElement('div')
+  blueprint.style.cssText =
+    'position:relative;aspect-ratio:3/4;border-radius:10px;overflow:hidden;' +
+    'background:#0c1826;border:1px solid #1f3a52'
+  blueprint.innerHTML = SHIP_BLUEPRINT_SVG
+  shopLoadout.appendChild(blueprint)
+
+  // Slot layout mirrors ship anatomy: nose weapon flanked by wing-mounted
+  // utility up top, hull/engine/tail-fin utility along the bottom.
   const LOADOUT_SLOTS = [
+    { key: 'utility0', label: 'Utility' },
     { key: 'cannon', label: 'Cannon' },
+    { key: 'utility1', label: 'Utility' },
     { key: 'armor', label: 'Armor' },
     { key: 'engine', label: 'Engine' },
-    { key: 'utility0', label: 'Utility' },
-    { key: 'utility1', label: 'Utility' },
     { key: 'utility2', label: 'Utility' },
   ]
+  const slotGrid = document.createElement('div')
+  slotGrid.style.cssText =
+    'position:absolute;inset:8px;display:grid;grid-template-columns:1fr 1fr 1fr;' +
+    'grid-template-rows:1fr 1fr;gap:6px'
+  blueprint.appendChild(slotGrid)
   const loadoutValueEls = {}
   for (const slot of LOADOUT_SLOTS) {
-    const row = document.createElement('div')
-    row.style.cssText =
-      'display:flex;justify-content:space-between;align-items:center;gap:8px;' +
-      'background:rgba(255,255,255,0.04);border-radius:6px;padding:5px 8px;font-size:12px'
-    const label = document.createElement('span')
+    const cell = document.createElement('div')
+    cell.style.cssText =
+      'display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;' +
+      'background:rgba(10,22,34,0.75);border:1px solid rgba(90,209,255,0.35);border-radius:8px;' +
+      'padding:4px;text-align:center;min-width:0;overflow:hidden'
+    const label = document.createElement('div')
     label.textContent = slot.label
-    label.style.cssText = 'color:#9aa4b2;flex:none'
-    const value = document.createElement('span')
-    value.style.cssText = 'text-align:right;font-weight:bold;color:#5a6478'
+    label.style.cssText = 'font-size:10px;color:#6fa8c9;white-space:nowrap'
+    const value = document.createElement('div')
+    value.style.cssText = 'font-size:10px;font-weight:bold;color:#5a6478;line-height:1.25'
     value.textContent = '— empty —'
-    row.appendChild(label)
-    row.appendChild(value)
-    shopLoadout.appendChild(row)
+    cell.appendChild(label)
+    cell.appendChild(value)
+    slotGrid.appendChild(cell)
     loadoutValueEls[slot.key] = value
   }
   shopRightCol.appendChild(shopLoadout)
@@ -910,40 +928,6 @@ export function createHud(container) {
     turboButton: turbo.button,
     shieldButton: shield.button,
     restartButton: restartBtn,
-    debugButton,
-    setDebugPanelVisible(visible) {
-      if (debugPanel) debugPanel.style.display = visible ? 'block' : 'none'
-    },
-    // `unit` only for its label/team/hp (debug panel header); `treeRoot` is
-    // the static tree shape (aiTrees/registry.js) the unit's kind runs;
-    // `trace` is World.debugTrace, this tick's node id -> 'success'/
-    // 'failure' (a node missing from it simply wasn't reached this tick —
-    // e.g. a selector branch a success upstream short-circuited).
-    renderDebugUnit(unit, treeRoot, trace) {
-      if (!debugPanel) return
-      if (!unit) {
-        debugPanel.innerHTML = '<div style="color:#8fa0b8">Click a unit (creep, tower, or the ace) to watch its AI tree.</div>'
-        return
-      }
-      const renderNode = (node) => {
-        const def = DEBUG_BLOCKS_BY_ID[node.type] || DEBUG_BLOCKS_BY_ID[node.block]
-        const status = trace[node.id]
-        const color = DEBUG_STATUS_COLOR[status] || DEBUG_NOT_RUN_COLOR
-        const label = def ? def.label : node.type
-        const params = Object.entries(node.params || {})
-          .map(([k, v]) => `${k}=${v}`)
-          .join(', ')
-        let html =
-          `<div style="margin-left:10px;border-left:2px solid ${color};padding-left:6px;margin-top:3px">` +
-          `<span style="color:${color};font-weight:bold">${label}</span>`
-        if (params) html += ` <span style="color:#8fa0b8">(${params})</span>`
-        for (const child of node.children || []) html += renderNode(child)
-        html += '</div>'
-        return html
-      }
-      const header = `<div style="font-weight:bold;margin-bottom:4px">${unit.kind}${unit.isAce ? ' (ace)' : ''} — ${Math.round(unit.hp)}/${unit.maxHp} hp${unit.alive ? '' : ' (dead)'}</div>`
-      debugPanel.innerHTML = header + (treeRoot ? renderNode(treeRoot) : '<div style="color:#8fa0b8">No tree assigned.</div>')
-    },
     // `baseMaxHp` (Hero.baseMaxHp — her level-1/no-modules max) defaults to
     // `maxHp` so a caller that doesn't pass it just gets the old
     // all-one-color behavior (no bonus zone to carve out).
@@ -1151,7 +1135,9 @@ export function createHud(container) {
           el.style.color = '#5a6478'
         } else {
           const badges = moduleStatBadges(mod)
-          el.innerHTML = badges ? `${mod.name} <span style="font-weight:normal">${badges}</span>` : mod.name
+          el.innerHTML = badges
+            ? `${mod.name}<div style="font-weight:normal;font-size:9px">${badges}</div>`
+            : mod.name
           el.style.color = '#fff'
         }
       }
