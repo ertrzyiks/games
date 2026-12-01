@@ -68,12 +68,13 @@ function runNodeInner(node, ctx) {
   }
 }
 
-// One full tick for one unit: fresh blackboard (no target carried over from
-// the previous tick — every tree re-acquires what it needs), runs the tree,
-// returns nothing (trees act entirely through side effects on unit/world).
-// `trace`, if passed, is filled in place with this tick's node id -> status
-// (see runNode's comment above) for the dev-only AI debug mode.
+// One full tick for one unit: runs the tree, returns nothing (trees act
+// entirely through side effects on unit/world — notably unit.currentTarget,
+// which Move/Attack set and everything else reads, instead of a per-tick
+// target blackboard; see blockLibrary.js's header comment). `trace`, if
+// passed, is filled in place with this tick's node id -> status (see
+// runNode's comment above) for the dev-only AI debug mode.
 export function runTree(tree, unit, world, now, dt, trace) {
   if (!unit.alive || !tree) return
-  runNode(tree, { unit, world, now, dt, target: null, trace })
+  runNode(tree, { unit, world, now, dt, trace })
 }

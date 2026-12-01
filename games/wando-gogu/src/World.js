@@ -87,6 +87,29 @@ export class World {
     this._towerTree = getTreeForUnitType('tower')
     this._aceTree = getTreeForUnitType('ace')
     this._botHeroTree = getTreeForUnitType('hero')
+    // Dev-only in-game AI debug mode (main.js) — the single tree-driven
+    // unit (a mob/tower/hero, never the player) currently being observed,
+    // and the node id -> status trace its tree produced on the most recent
+    // tick. null/empty outside debug mode, at zero cost to every other
+    // unit's update (see interpreter.js's runNode: no trace object means
+    // nothing gets recorded).
+    this.debugUnit = null
+    this.debugTrace = {}
+  }
+
+  setDebugUnit(unit) {
+    this.debugUnit = unit
+    this.debugTrace = {}
+  }
+
+  // A fresh trace object for the watched unit only (reset every tick, so
+  // stale entries from a branch the tree took last time but not this time
+  // don't linger) — undefined for everyone else, which runTree/runNode
+  // treat as "don't bother recording."
+  _traceFor(unit) {
+    if (unit !== this.debugUnit) return undefined
+    this.debugTrace = {}
+    return this.debugTrace
   }
 
   // Which static tree (see aiTrees/registry.js) a given unit runs — used by
@@ -136,11 +159,11 @@ export class World {
     this.awardAceXp(tower, XP_FOR_TOWER_KILL, NEARBY_KILL_SHARE)
     this.effects.cancelAimLine(tower) // in case it died mid-telegraph
     // A dead tower's tree never runs again (runTree skips !alive units), so
-    // without this aimTarget would stay frozen on whoever it last targeted
-    // forever — main.js's "under fire" warning checks aimTarget === wando
-    // with no alive check of its own, so a tower that died mid-telegraph
-    // left the red vignette stuck on permanently.
-    tower.aimTarget = null
+    // without this attackTarget would stay frozen on whoever it last
+    // targeted forever — main.js's "under fire" warning checks
+    // attackTarget === wando with no alive check of its own, so a tower
+    // that died mid-telegraph left the red vignette stuck on permanently.
+    tower.attackTarget = null
     tower.mesh.visible = false // also hides its health-bar child
     const rubble = createRubbleMesh()
     // Only x/z, not y: tower.mesh.position.y is lifted to sit the cylinder's
@@ -335,7 +358,7 @@ export class World {
 
   // `unitType` ('hero' | 'mob' | 'tower' | 'base' | 'player', or
   // omitted/'any' for no filter) narrows the search — see
-  // aiTrees/blockLibrary.js's 'acquire-nearest-enemy'. 'player' isn't a
+  // aiTrees/blockLibrary.js's 'move'/'attack'. 'player' isn't a
   // Unit.kind value; it matches the (single) player-controlled hero
   // specifically, cutting across the 'hero' kind.
   // `attackingKind`, when given, is a second filter layer on top of
@@ -394,9 +417,9 @@ export class World {
       if (hero.isPlayer) {
         aiStep(hero, this, now, dt)
       } else if (hero.isAce) {
-        runTree(this._aceTree, hero, this, now, dt)
+        runTree(this._aceTree, hero, this, now, dt, this._traceFor(hero))
       } else {
-        runTree(this._botHeroTree, hero, this, now, dt)
+        runTree(this._botHeroTree, hero, this, now, dt, this._traceFor(hero))
       }
       // Shield/turbo are both usable by either hero (the ace's own tree
       // can turbo too) — keep their 3D visuals in sync here instead of
@@ -406,12 +429,12 @@ export class World {
     }
 
     for (const mob of this.mobs) {
-      runTree(this._mobTree, mob, this, now, dt)
+      runTree(this._mobTree, mob, this, now, dt, this._traceFor(mob))
     }
     this._separateMobs()
 
     for (const tower of this.towers) {
-      runTree(this._towerTree, tower, this, now, dt)
+      runTree(this._towerTree, tower, this, now, dt, this._traceFor(tower))
     }
     for (const stronghold of Object.values(this.strongholds)) {
       attackOnlyStep(stronghold, this, now)

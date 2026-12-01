@@ -15,6 +15,7 @@ export class Tower extends Unit {
       damage: TOWER_STATS.damage,
       attackRange: TOWER_STATS.attackRange,
       attackIntervalMs: TOWER_STATS.attackIntervalMs,
+      aimMs: TOWER_STATS.aimMs,
       mesh,
     })
     attachHealthBar(this, 3.8)

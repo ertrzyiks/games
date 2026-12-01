@@ -207,7 +207,7 @@ export function activateShield(unit, now, cooldownMs = SHIELD_COOLDOWN_MS) {
 // now expressed as decision trees instead (see aiTrees/ — tower-default.json
 // and ace-default.json, executed by aiTrees/interpreter.js's runTree,
 // composed from blockLibrary.js's blocks, editable via editor.html). Their
-// old logic is preserved as the 'tower-telegraph-attack' action block and
+// old logic is preserved as the 'attack' action block's aimMs phase and
 // the ace-default.json tree, respectively. fireRocket/activateTurbo below
 // are still used directly by both the player (main.js) and the ace's tree
 // (blockLibrary.js).

@@ -211,7 +211,7 @@ export const ALTITUDE_MAX = 28
 
 // attackRange was 2, then 3.5 — still tight melee. 40 makes mobs a
 // long-range unit instead (further than even a tower's 20), by design.
-export const MOB_STATS = { hp: 55, damage: 9, attackRange: 40, attackIntervalMs: 1000, speed: 4.5 }
+export const MOB_STATS = { hp: 55, damage: 9, attackRange: 15, attackIntervalMs: 1000, speed: 4.5 }
 // Minimum center-to-center distance between two mobs — see
 // World._separateMobs. Mobs are a 0.9-wide box, so 0.55 each (1.1
 // total) leaves them just touching rather than visibly overlapping.
@@ -226,9 +226,9 @@ export const MOB_WAVE_SIZE = 12
 export const MOB_WAVE_INTERVAL_MS = 8000
 export const MOB_SPAWN_STAGGER_MS = 400
 
-// Towers telegraph before firing (tower-default.json's aimMs, currently
-// 600ms — see aiTrees/blockLibrary.js's 'tower-telegraph-attack') so a shot
-// is dodgeable, not instant — see
+// Towers telegraph before firing (TOWER_STATS.aimMs below, currently
+// 600ms — see Unit.js's aimMs and aiTrees/blockLibrary.js's 'attack') so a
+// shot is dodgeable, not instant — see
 // .scratch/wando-gogu-arts/issues/04-towers-base.md.
 // attackIntervalMs is Unit.canAttack's normal cooldown gate, checked against
 // lastAttackAt (set at the moment of firing, i.e. right after the aim phase
@@ -245,7 +245,13 @@ export const MOB_SPAWN_STAGGER_MS = 400
 // 2026-11-29: range and fire rate both raised again (14 -> 20, 2300ms ->
 // 1400ms cadence) — towers should threaten a real zone around themselves,
 // not just whoever's standing right on top of them, and re-engage faster.
-export const TOWER_STATS = { hp: 1100, damage: 180, attackRange: 20, attackIntervalMs: 1400 }
+// aimMs telegraphs the shot (a visible aim line for this long before it
+// actually lands) instead of firing instantly — see Unit.js's aimMs and
+// aiTrees/blockLibrary.js's 'attack'. Every other unit type leaves it at
+// Unit's own default (0, instant); towers are the one unit that needs the
+// dodgeable delay, so it lives here on the tower's own stats rather than
+// as something a tree has to specify.
+export const TOWER_STATS = { hp: 1100, damage: 180, attackRange: 30, attackIntervalMs: 1400, aimMs: 600 }
 // 2026-11-29: damage raised way past towers (18 -> 350) — the base is the
 // last line of defense, so it should hit far harder than anything in
 // front of it, not softer. Its faster cadence (attackIntervalMs below,

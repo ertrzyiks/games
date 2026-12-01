@@ -2,9 +2,15 @@
 // and executed by the runtime interpreter (interpreter.js). Every block is
 // a plain function of (ctx, params) -> boolean (conditions) or -> STATUS
 // (actions); `ctx` is a per-tick blackboard shared across one unit's whole
-// tree evaluation: { unit, world, now, dt, target }. `target` is set by an
-// "acquire" action and read by later nodes in the same tree — a tree that
-// never acquires one just never has a target-dependent node succeed.
+// tree evaluation: { unit, world, now, dt }. There is no separate "acquire"
+// step and no shared per-tick target field — Move and Attack each do their
+// own targeting internally (same nearestEnemyInRadius filters, merged in as
+// their own params) and publish the result onto unit.currentTarget, which
+// is what everything else here (Flee Target, Fire Rocket, Use Role Ability,
+// the Has Target / *-To-Target-* conditions, and another unit's own
+// attackingKind filter) reads. Hiding the target inside Move/Attack this
+// way means a tree never needs a dedicated targeting node just to feed
+// them — see .scratch/wando-gogu-arts/issues/09-ai-decision-trees.md.
 //
 // BLOCK_CATALOG mirrors these same ids with editor-facing metadata (label,
 // category, param schema) so the editor's palette and this runtime registry
@@ -35,31 +41,42 @@ function seekPosition(unit, pos, dt, gain) {
   else moveToward(unit, pos, dt)
 }
 
+// Shared by Move and Attack (both carry the same targeting params, merged
+// in from the old standalone Acquire block — see their own doc comments).
+// 'custom' uses `radius` as-is; 'withinAttackRange' uses this unit's own
+// attackRange (so it only ever finds something already attackable, without
+// having to keep radius in sync with attackRange by hand); 'unlimited'
+// skips the distance cutoff entirely instead of needing a magic huge radius
+// like the old 100000/100 values did.
+function resolveRadius(unit, p) {
+  if (p.radiusMode === 'withinAttackRange') return unit.attackRange
+  if (p.radiusMode === 'unlimited') return Infinity
+  return p.radius ?? 90
+}
+
 export const CONDITIONS = {
-  // Checks this unit's persisted currentTarget (see Unit.js and Acquire
-  // Nearest Enemy, below) — not just whatever ctx.target happens to hold
-  // this tick — so it still reports true on a tick where nothing
-  // re-acquired, e.g. for gating re-acquisition itself: selector[Has
-  // Target, Acquire Nearest Enemy] only scans for a new target when there
-  // isn't a live one already, which is what a unit that needs an
-  // uninterrupted lock (a tower mid-telegraph) wants. Also syncs ctx.target
-  // from it whenever it's alive, so a later block in the same tick (e.g.
-  // Tower Telegraph Attack) sees the carried-over target even on a tick
-  // where Acquire itself didn't run. `negate` flips true/false (so one
-  // block covers both "has a target" and "doesn't have a target" instead
-  // of needing a separate negated block).
+  // Checks this unit's persisted currentTarget (see Unit.js and Move/
+  // Attack, below) — whichever of them last found/published one, not
+  // something this condition itself sets. `negate` flips true/false (so
+  // one block covers both "has a target" and "doesn't have a target"
+  // instead of needing a separate negated block).
   'has-target': (ctx, p) => {
     const has = !!ctx.unit.currentTarget?.alive
-    if (has) ctx.target = ctx.unit.currentTarget
     const negate = (p.negate ?? 'false') === 'true'
     return negate ? !has : has
   },
-  'target-in-attack-range': (ctx) =>
-    !!(ctx.target && ctx.target.alive && ctx.unit.distanceTo(ctx.target) <= ctx.unit.attackRange),
-  'distance-to-target-below': (ctx, p) =>
-    !!(ctx.target && ctx.target.alive && ctx.unit.distanceTo(ctx.target) < (p.distance ?? 10)),
-  'distance-to-target-above': (ctx, p) =>
-    !!(ctx.target && ctx.target.alive && ctx.unit.distanceTo(ctx.target) > (p.distance ?? 10)),
+  'target-in-attack-range': (ctx) => {
+    const t = ctx.unit.currentTarget
+    return !!(t && t.alive && ctx.unit.distanceTo(t) <= ctx.unit.attackRange)
+  },
+  'distance-to-target-below': (ctx, p) => {
+    const t = ctx.unit.currentTarget
+    return !!(t && t.alive && ctx.unit.distanceTo(t) < (p.distance ?? 10))
+  },
+  'distance-to-target-above': (ctx, p) => {
+    const t = ctx.unit.currentTarget
+    return !!(t && t.alive && ctx.unit.distanceTo(t) > (p.distance ?? 10))
+  },
   'hp-below': (ctx, p) => ctx.unit.hp / ctx.unit.maxHp < (p.fraction ?? 0.3),
   'off-cooldown': (ctx, p) => {
     const { unit, now } = ctx
@@ -71,110 +88,160 @@ export const CONDITIONS = {
 }
 
 export const ACTIONS = {
-  // Acquire/target. `unitType` ('any' | 'hero' | 'mob' | 'tower' | 'base'
-  // | 'player') narrows which kind of enemy counts — 'player' replaces the
-  // old dedicated Acquire Player block, since it's just another filter on
-  // the same nearest-enemy scan rather than a different search.
-  // `attackingKind` ('any' | 'mob' | 'tower' | 'base' | 'hero') is a second
-  // filter layer on top of `unitType`: only a candidate whose OWN
-  // currentTarget is of that kind counts — e.g. unitType='hero' +
-  // attackingKind='tower' finds the nearest enemy hero currently
-  // targeting one of our towers. `hpBelowPct` ('100' | '75' | '50' | '25')
-  // is a third filter layer: '100' is unrestricted (everyone's at or below
-  // full HP), anything lower only counts a candidate at or under that
-  // fraction of its own max HP — e.g. '25' for a cleanup/kill-steal
-  // behavior that goes after whoever's already nearly dead. Also stashes
-  // whatever this finds (or null) onto the unit itself (currentTarget, see
-  // Unit.js), which is what attackingKind reads on a later tick from
-  // whichever other unit is checking this one — and what Has Target (see
-  // CONDITIONS, above) checks to gate re-acquisition itself, for a unit
-  // that needs an uninterrupted lock instead of always re-scanning.
-  'acquire-nearest-enemy': (ctx, p) => {
-    ctx.target = ctx.world.nearestEnemyInRadius(ctx.unit, p.radius ?? 90, p.unitType, p.attackingKind, p.hpBelowPct)
-    ctx.unit.currentTarget = ctx.target
-    return bool(!!ctx.target)
-  },
-  // Movement — seekPosition picks the right locomotion for the unit (piloted
-  // flyForward-steering vs. ground moveToward) so one block works for any
-  // unit type. `which` ('target' | 'objective') selects what to seek: the
-  // currently acquired target, or (replacing the old dedicated Seek
-  // Objective block) this unit's side's objective (the enemy base) when
-  // there's nothing else to chase.
+  // Movement + targeting, merged into one block (see this file's header
+  // comment) — simple by design, no stickiness: every tick, scan for the
+  // nearest living enemy matching `unitType`/`attackingKind`/`hpBelowPct`/
+  // `radiusMode`+`radius` (identical filters the old standalone Acquire
+  // block had) and move straight toward it; if the match changes from one
+  // tick to the next (died, or something else is now nearest), this just
+  // moves toward the new one next tick — no commitment to protect, unlike
+  // Attack. Publishes whatever it found (or null) onto unit.currentTarget.
+  // Falls back to this unit's side's objective (the enemy base) when
+  // nothing matches, so this always succeeds — there's always something to
+  // do, either chase or advance.
   //
-  // Seeking the target: a piloted unit (one with flyForward, e.g. the ace)
-  // that's already within attack range aims at a point beside the target
-  // (orbiting) instead of dead at its center, when `orbit` is on (the
-  // default). Its fly-forward never actually drops to zero speed, but
+  // A piloted unit (one with flyForward, e.g. the ace) already within
+  // attack range of its target aims at a point beside it (orbiting)
+  // instead of dead at its center, when `orbit` is on (the default) —
   // steering straight at the target's exact position lets a fast, tight-
-  // turning flier collapse into looping almost in place right on top of it
-  // — which reads as "it stopped to shoot" even though it's technically
-  // still moving. Orbiting keeps it visibly circling instead, at
-  // `orbitDistanceFrac` * attackRange out from the target. Turning `orbit`
-  // off makes a piloted unit close in on the target's exact position
-  // instead, same as a ground unit always does.
-  //
-  // Ground units (mobs) always close in regardless of `orbit`: moveToward
-  // already stops them cleanly once they're close enough. Whether a tree
-  // wants a ground unit to hold its ground once in range instead is a
-  // tree-composition question, not something this block decides on its
-  // own — see blockLibrary's Target In Attack Range + All for the pattern.
-  //
-  // `steerGain` is a piloted unit's own turn-rate multiplier (see ai.js's
-  // steerToward) — higher snaps onto heading faster, lower drifts/overshoots
-  // more, for tuning how twitchy vs. lazy a tree's steering feels.
-  seek: (ctx, p) => {
-    const { unit, target, dt } = ctx
+  // turning flier collapse into looping almost in place right on top of it,
+  // which reads as "it stopped to shoot" even though it's technically still
+  // moving; orbiting keeps it visibly circling instead, at
+  // `orbitDistanceFrac` × attack range out from the target. `steerGain` is
+  // that piloted unit's own turn-rate multiplier (see ai.js's steerToward)
+  // — higher snaps onto heading faster. Ground units ignore both — they
+  // always just close straight in, and moveToward already stops them
+  // cleanly once they're there.
+  move: (ctx, p) => {
+    const { unit, dt } = ctx
     const gain = p.steerGain ?? 2.5
-    if ((p.which ?? 'target') === 'objective') {
-      const dest = unit.getAdvanceTarget ? unit.getAdvanceTarget() : null
-      if (dest) seekPosition(unit, dest, dt, gain)
+    const found = ctx.world.nearestEnemyInRadius(unit, resolveRadius(unit, p), p.unitType, p.attackingKind, p.hpBelowPct)
+    unit.currentTarget = found
+    if (found) {
+      const shouldOrbit = (p.orbit ?? 'true') === 'true' && unit.flyForward && unit.distanceTo(found) <= unit.attackRange
+      if (shouldOrbit) {
+        const toTarget = new THREE.Vector3().subVectors(found.position, unit.position)
+        const tangent = new THREE.Vector3().crossVectors(WORLD_UP, toTarget).normalize()
+        const orbitPoint = found.position.clone().addScaledVector(tangent, unit.attackRange * (p.orbitDistanceFrac ?? 0.6))
+        seekPosition(unit, orbitPoint, dt, gain)
+      } else {
+        seekPosition(unit, found.position, dt, gain)
+      }
       return STATUS.SUCCESS
     }
-    if (!target || !target.alive) return STATUS.FAILURE
-    const shouldOrbit = (p.orbit ?? 'true') === 'true' && unit.flyForward && unit.distanceTo(target) <= unit.attackRange
-    if (shouldOrbit) {
-      const toTarget = new THREE.Vector3().subVectors(target.position, unit.position)
-      const tangent = new THREE.Vector3().crossVectors(WORLD_UP, toTarget).normalize()
-      const orbitPoint = target.position.clone().addScaledVector(tangent, unit.attackRange * (p.orbitDistanceFrac ?? 0.6))
-      seekPosition(unit, orbitPoint, dt, gain)
-    } else {
-      seekPosition(unit, target.position, dt, gain)
-    }
+    const dest = unit.getAdvanceTarget ? unit.getAdvanceTarget() : null
+    if (dest) seekPosition(unit, dest, dt, gain)
     return STATUS.SUCCESS
   },
   'flee-target': (ctx, p) => {
-    if (!ctx.target || !ctx.target.alive) return STATUS.FAILURE
-    const away = new THREE.Vector3().subVectors(ctx.unit.position, ctx.target.position).normalize()
+    const t = ctx.unit.currentTarget
+    if (!t || !t.alive) return STATUS.FAILURE
+    const away = new THREE.Vector3().subVectors(ctx.unit.position, t.position).normalize()
     seekPosition(ctx.unit, ctx.unit.position.clone().addScaledVector(away, p.distance ?? 20), ctx.dt)
     return STATUS.SUCCESS
   },
   // Piloted units (anyone with flyForward, e.g. the ace) only actually move
-  // once this runs — the seek/flee/objective blocks above just set intent
-  // (steer.x/y) for it. A no-op (but still SUCCESS) for ground units.
+  // once this runs — Move/Flee Target above only steer toward a heading
+  // without moving. A no-op (but still SUCCESS) for ground units.
   'fly-forward': (ctx) => {
     if (ctx.unit.flyForward) ctx.unit.flyForward(ctx.dt, ctx.now)
     return STATUS.SUCCESS
   },
-  // Combat
-  // Succeeds whenever there's a live target in range — that's "engaging
-  // this target," regardless of whether a swing actually lands this exact
-  // tick. The cooldown only gates the literal damage (unit.attack), not
-  // the reported status, so a tree built as a plain selector[Basic Attack,
-  // Seek] holds position the whole time a target is in range: Seek only
-  // ever takes over for the one real reason to reposition — no target, or
-  // out of range — not because this tick happened to land between hits.
-  'basic-attack': (ctx) => {
-    const { unit, target, world, now } = ctx
-    if (!target || !target.alive) return STATUS.FAILURE
-    if (unit.distanceTo(target) > unit.attackRange) return STATUS.FAILURE
+  // Combat + targeting, merged into one block the same way Move is (see
+  // this file's header comment and Move's own doc comment for the shared
+  // unitType/attackingKind/hpBelowPct/radiusMode/radius filters) — but
+  // unlike Move, Attack is NOT simple: it's a 3-phase cycle (aim, shot,
+  // cooldown) that has to survive being re-evaluated every tick without
+  // either getting stolen by a merely-closer candidate mid-aim, or letting
+  // a target change get silently dropped, or letting the cooldown itself
+  // be gamed by swapping actions around it. The aim phase's length is
+  // unit.aimMs (Unit.js) — a property of what kind of unit this is, not
+  // something a tree specifies (0 for everyone but towers, which get a
+  // dodgeable telegraphed shot instead of an instant one — see
+  // TOWER_STATS.aimMs); the aim-line visual is simply skipped at aimMs=0,
+  // so nothing tower-specific lives here either.
+  //
+  // State lives on the unit, not here (one Attack node can be anywhere in
+  // the tree and still pick up where it left off): unit.attackTarget is
+  // the in-progress aim's target (null when idle), unit.attackAimStart is
+  // when that aim began, and unit.lastAttackAt (Unit.js, shared with
+  // canAttack) is set only at the instant a shot fires — that's the sole
+  // cooldown gate, and it's never touched by anything below except the
+  // literal moment of firing, so no sequence of interruptions can cheat it.
+  //
+  // Once committed (mid-aim), a fresh scan every tick would be pointless
+  // churn and wrong besides — the whole point of committing is that a
+  // target change mid-cycle doesn't steal the shot, so the *next* scan
+  // only happens once this cycle actually ends (fires, or the committed
+  // target dies/leaves range first). That's the "1-slot queue": whatever
+  // the scan finds right when a new cycle is about to start is what gets
+  // used, nothing more elaborate than that.
+  //
+  // Interruption: if the tree didn't call this node on the immediately
+  // preceding tick (it ran some other action instead, e.g. Move), any
+  // in-progress aim is cancelled outright — switching off Attack stops
+  // aiming. Detected by comparing `now` against attackLastTickAt (stamped
+  // every time this actually runs) to roughly one tick's worth of time;
+  // cooldown is unaffected either way, per the paragraph above.
+  attack: (ctx, p) => {
+    const { unit, world, now, dt } = ctx
+    const aimMs = Math.max(0, unit.aimMs ?? 0)
+
+    // `now`/attackLastTickAt are ms (performance.now() convention, same as
+    // aimMs/attackIntervalMs); `dt` is seconds (unit.speed*dt convention) —
+    // converted to ms here before comparing, since mixing the two units
+    // would flag a false interruption on literally every tick.
+    if (unit.attackTarget && unit.attackLastTickAt != null && now - unit.attackLastTickAt > dt * 1000 * 1.5 + 1) {
+      if (aimMs > 0) world.effects.cancelAimLine(unit)
+      unit.attackTarget = null
+    }
+    unit.attackLastTickAt = now
+
+    if (unit.attackTarget) {
+      if (!unit.attackTarget.alive || unit.distanceTo(unit.attackTarget) > unit.attackRange) {
+        if (aimMs > 0) world.effects.cancelAimLine(unit)
+        unit.attackTarget = null
+        // Falls through to the idle scan below, same tick — a cancelled
+        // aim immediately looks for something new to commit to instead of
+        // waiting a whole extra tick to notice.
+      } else {
+        if (aimMs > 0) world.effects.updateAimLine(unit, unit.attackTarget)
+        if (now - unit.attackAimStart >= aimMs) {
+          const firedAt = unit.attackTarget
+          if (aimMs > 0) world.effects.cancelAimLine(unit)
+          unit.attackTarget = null
+          unit.attack(firedAt, now)
+          world.effects.triggerAttackEffect(unit, firedAt)
+        }
+        return STATUS.SUCCESS
+      }
+    }
+
+    const candidate = world.nearestEnemyInRadius(unit, resolveRadius(unit, p), p.unitType, p.attackingKind, p.hpBelowPct)
+    if (!candidate || unit.distanceTo(candidate) > unit.attackRange) return STATUS.FAILURE
+    unit.currentTarget = candidate
+
+    // Something in range — hold position for it regardless of cooldown
+    // (engaging it is still the right call between swings), but only
+    // actually start a new aim cycle once off cooldown.
     if (unit.canAttack(now)) {
-      unit.attack(target, now)
-      world.effects.triggerAttackEffect(unit, target)
+      unit.attackTarget = candidate
+      unit.attackAimStart = now
+      if (aimMs > 0) {
+        world.effects.startAimLine(unit, candidate)
+      } else {
+        // Instant — resolve the whole cycle this same tick instead of
+        // waiting one extra tick just to notice aimMs has already elapsed.
+        unit.attackTarget = null
+        unit.attack(candidate, now)
+        world.effects.triggerAttackEffect(unit, candidate)
+      }
     }
     return STATUS.SUCCESS
   },
   'fire-rocket': (ctx, p) => {
-    if (!ctx.target || !ctx.target.alive) return STATUS.FAILURE
+    const t = ctx.unit.currentTarget
+    if (!t || !t.alive) return STATUS.FAILURE
     return bool(fireRocket(ctx.unit, ctx.world, ctx.now, undefined, p.cooldownMs))
   },
   'activate-turbo': (ctx, p) => bool(activateTurbo(ctx.unit, ctx.now, p.cooldownMs)),
@@ -187,7 +254,7 @@ export const ACTIONS = {
   // that), so this block doesn't gate on has-target itself.
   'use-role-ability': (ctx) => {
     if (!ctx.unit.canUseAbility(ctx.now)) return STATUS.FAILURE
-    ctx.unit.useAbility(ctx.target, ctx.world, ctx.now)
+    ctx.unit.useAbility(ctx.unit.currentTarget, ctx.world, ctx.now)
     return STATUS.SUCCESS
   },
   // A unit that rams something within this radius takes fatal self-damage
@@ -197,39 +264,6 @@ export const ACTIONS = {
   'collision-death': (ctx, p) => {
     const collided = ctx.world.nearestEnemyInRadius(ctx.unit, p.radius ?? 2.2)
     if (collided) ctx.unit.takeDamage(ctx.unit.hp, collided)
-    return STATUS.SUCCESS
-  },
-  // Tower-only: telegraphs for aimMs before the shot actually lands —
-  // see .scratch/wando-gogu-arts/issues/04-towers-base.md. Targeting is a
-  // separate upstream step (selector[Has Target, Acquire Nearest Enemy] —
-  // see tower-default.json — only scans for a new target when there isn't
-  // already a live one) — this block only ever reads ctx.target to START
-  // a new aim; once aiming it manages its own state across ticks via
-  // unit.aimTarget/aimStart and ignores ctx.target entirely, so a mid-aim
-  // tick can't interrupt the shot already in flight.
-  'tower-telegraph-attack': (ctx, p) => {
-    const { unit, world, now, target } = ctx
-    const aimMs = p.aimMs ?? 2000
-    if (unit.aimTarget && (!unit.aimTarget.alive || unit.distanceTo(unit.aimTarget) > unit.attackRange)) {
-      world.effects.cancelAimLine(unit)
-      unit.aimTarget = null
-    }
-    if (unit.aimTarget) {
-      world.effects.updateAimLine(unit, unit.aimTarget)
-      if (now - unit.aimStart >= aimMs) {
-        const firedAt = unit.aimTarget
-        world.effects.cancelAimLine(unit)
-        unit.aimTarget = null
-        unit.attack(firedAt, now)
-        world.effects.triggerAttackEffect(unit, firedAt)
-      }
-      return STATUS.SUCCESS
-    }
-    if (!target || !target.alive || unit.distanceTo(target) > unit.attackRange) return STATUS.FAILURE
-    if (!unit.canAttack(now)) return STATUS.FAILURE
-    unit.aimTarget = target
-    unit.aimStart = now
-    world.effects.startAimLine(unit, target)
     return STATUS.SUCCESS
   },
 }
@@ -264,7 +298,7 @@ export const BLOCK_CATALOG = [
     id: 'has-target',
     kind: 'condition',
     label: 'Has Target',
-    description: 'True if this unit has a live target — its persisted currentTarget (see Acquire Nearest Enemy), not just whatever was acquired earlier this same tick, so it still reports true on a tick where nothing re-acquired. Also syncs ctx.target from it, so a later block sees the carried-over target even without a fresh Acquire this tick. Gating an Acquire Nearest Enemy with this (selector[Has Target, Acquire Nearest Enemy]) acquires only when there isn\'t already a live target — for a unit that needs an uninterrupted lock, like a tower mid-telegraph not retargeting just because something closer wandered into range. "negate" flips the result, for "doesn\'t have a target" instead.',
+    description: 'True if this unit has a live target — its persisted currentTarget, published by whichever of Move/Attack last found one (not something this condition sets itself). "negate" flips the result, for "doesn\'t have a target" instead.',
     params: [{ key: 'negate', type: 'select', options: ['false', 'true'], default: 'false' }],
   },
   {
@@ -314,24 +348,16 @@ export const BLOCK_CATALOG = [
   },
 
   {
-    id: 'acquire-nearest-enemy',
+    id: 'move',
     kind: 'action',
-    label: 'Acquire Nearest Enemy',
-    description: 'Sets the current target to the nearest living enemy within the given radius, optionally narrowed to one kind (e.g. "player" to only ever target the player\'s hero), optionally further narrowed to only candidates currently targeting a given kind themselves (e.g. unitType=hero + attackingKind=tower finds the nearest enemy hero that\'s currently attacking one of our towers), and optionally narrowed to only candidates at or below a given % of their own max HP (e.g. hpBelowPct=25 for a cleanup/kill-steal behavior that goes after whoever\'s already nearly dead instead of just whoever\'s nearest; 100 is unrestricted). Fails (leaves the target unset) if nothing matching is found. Gate this with a Has Target (selector[Has Target, Acquire Nearest Enemy]) to only scan when this unit doesn\'t already have a live target — for a unit that needs an uninterrupted lock, like a tower mid-telegraph.',
+    label: 'Move',
+    description: 'Finds the nearest living enemy matching the given filters — unitType, attackingKind (only a candidate currently targeting that kind itself, e.g. unitType=hero+attackingKind=tower finds an enemy hero currently attacking one of our towers), hpBelowPct (only a candidate at or below that % of its own max HP, for cleanup/kill-steal; 100 is unrestricted), and radiusMode/radius (custom distance, this unit\'s own attack range, or unlimited) — and moves straight toward it. No commitment: if the match changes from one tick to the next, this simply moves toward the new one. Falls back to advancing toward this side\'s objective (the enemy base) when nothing matches, so it always succeeds. "orbit"/"orbitDistanceFrac"/"steerGain" are piloted-unit-only (e.g. the ace) — circle at a distance once in range instead of closing to the target\'s exact point; ground units ignore them.',
     params: [
-      { key: 'radius', type: 'number', default: 90 },
+      { key: 'radiusMode', type: 'select', options: ['custom', 'withinAttackRange', 'unlimited'], default: 'custom' },
+      { key: 'radius', type: 'number', default: 90, showIf: (params) => (params.radiusMode ?? 'custom') === 'custom' },
       { key: 'unitType', type: 'select', options: ['any', 'player', 'hero', 'mob', 'tower', 'base'], default: 'any' },
       { key: 'attackingKind', type: 'select', options: ['any', 'mob', 'tower', 'base', 'hero'], default: 'any' },
       { key: 'hpBelowPct', type: 'select', options: ['100', '75', '50', '25'], default: '100' },
-    ],
-  },
-  {
-    id: 'seek',
-    kind: 'action',
-    label: 'Seek',
-    description: 'Moves/steers this unit toward either the current target or its side\'s objective (the enemy base), chosen by "which". Seeking the target fails if there is none; seeking the objective always succeeds. Flying units turn toward the destination (an actual move happens on the next Fly Forward); ground units walk straight at it. "orbit" (flying units only, seeking the target, in range) circles at orbitDistanceFrac × attack range instead of closing to the target\'s exact position. "steerGain" is the turn-rate multiplier for flying units — higher snaps onto heading faster.',
-    params: [
-      { key: 'which', type: 'select', options: ['target', 'objective'], default: 'target' },
       { key: 'orbit', type: 'select', options: ['true', 'false'], default: 'true' },
       { key: 'orbitDistanceFrac', type: 'number', default: 0.6 },
       { key: 'steerGain', type: 'number', default: 2.5 },
@@ -348,21 +374,27 @@ export const BLOCK_CATALOG = [
     id: 'fly-forward',
     kind: 'action',
     label: 'Fly Forward',
-    description: 'Actually advances a piloted unit (one with a flyForward method, like the player or the ace) along its current heading, which Seek Target / Flee Target / Seek Objective only steer toward without moving. Does nothing (but still succeeds) for ground units like mobs.',
+    description: 'Actually advances a piloted unit (one with a flyForward method, like the player or the ace) along its current heading, which Move / Flee Target only steer toward without moving. Does nothing (but still succeeds) for ground units like mobs.',
     params: [],
   },
   {
-    id: 'basic-attack',
+    id: 'attack',
     kind: 'action',
-    label: 'Basic Attack',
-    description: 'Succeeds whenever the current target exists and is within this unit’s attack range — deals this unit’s damage only once the attack is actually off cooldown, but still reports success on a cooldown tick (it’s still engaging the target, just between swings). Fails only when there’s no target or it’s out of range. Safe to use directly in a selector (e.g. selector[Basic Attack, Seek]) without a separate range condition around it — Seek only takes over for an actual reason to reposition, not because this tick landed between hits.',
-    params: [],
+    label: 'Attack',
+    description: 'Finds the nearest living enemy matching the given filters (same unitType/attackingKind/hpBelowPct/radiusMode/radius as Move) within actual attack range and engages it as a 3-phase cycle: aim, shot, cooldown. The aim phase\'s length is this unit\'s own aimMs (0 = instant for everyone but towers, which telegraph a dodgeable shot instead) — a property of the unit, not something set here. Once committed to a target it keeps aiming at that one regardless of what a fresh scan would now find — a merely-closer candidate doesn\'t steal the shot — only losing it outright (dies, or leaves range) cancels early and looks for someone else the same tick. Succeeds whenever a target is in range, even mid-cooldown (still engaging it, just between swings) — fails only with nothing in range at all, so selector[Attack, Move] holds position correctly. If this node isn\'t reached on some tick (the tree ran a different action instead, e.g. Move), any in-progress aim is interrupted next time it does run — but the cooldown itself always reflects real elapsed time since the last shot, so swapping actions around it can\'t speed it up.',
+    params: [
+      { key: 'radiusMode', type: 'select', options: ['custom', 'withinAttackRange', 'unlimited'], default: 'withinAttackRange' },
+      { key: 'radius', type: 'number', default: 90, showIf: (params) => (params.radiusMode ?? 'custom') === 'custom' },
+      { key: 'unitType', type: 'select', options: ['any', 'player', 'hero', 'mob', 'tower', 'base'], default: 'any' },
+      { key: 'attackingKind', type: 'select', options: ['any', 'mob', 'tower', 'base', 'hero'], default: 'any' },
+      { key: 'hpBelowPct', type: 'select', options: ['100', '75', '50', '25'], default: '100' },
+    ],
   },
   {
     id: 'fire-rocket',
     kind: 'action',
     label: 'Fire Rocket',
-    description: 'Fires a rocket toward the current target on the given cooldown (independent of the basic attack’s own cooldown). Fails if there’s no target or the rocket is still cooling down.',
+    description: 'Fires a rocket toward the current target on the given cooldown (independent of Attack’s own cooldown). Fails if there’s no current target or the rocket is still cooling down.',
     params: [{ key: 'cooldownMs', type: 'number', default: 6000 }],
   },
   {
@@ -385,12 +417,5 @@ export const BLOCK_CATALOG = [
     label: 'Collision Death',
     description: 'Instantly destroys this unit if an enemy unit is within the given radius — the physical "ramming" rule. Always succeeds (whether or not a collision actually happened), so it’s safe to run every tick without blocking the rest of the tree.',
     params: [{ key: 'radius', type: 'number', default: 2.2 }],
-  },
-  {
-    id: 'tower-telegraph-attack',
-    kind: 'action',
-    label: 'Tower Telegraph Attack',
-    description: 'Tower-only: starts aiming at the current target (with a visible aim line) for the given time before actually firing — a dodgeable, telegraphed shot rather than an instant one. Needs an Acquire Nearest Enemy earlier in the tree to set that target (gated by a Has Target — selector[Has Target, Acquire Nearest Enemy] — so a shot already in progress can\'t get retargeted mid-aim). Fails to start a new aim without a target in range; once aiming, ignores the current target and manages its own aim state across ticks until it fires.',
-    params: [{ key: 'aimMs', type: 'number', default: 2000 }],
   },
 ]

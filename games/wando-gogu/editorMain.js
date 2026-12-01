@@ -478,11 +478,20 @@ function renderNode(node) {
   el.appendChild(label)
 
   for (const paramDef of def?.params || []) {
+    // `showIf`, when present, hides this field whenever it returns false
+    // for the node's current params (e.g. radius only matters when
+    // radiusMode is 'custom') — the stored value is untouched either way,
+    // just not shown.
+    if (paramDef.showIf && !paramDef.showIf(node.params)) continue
     const wrap = document.createElement('div')
     wrap.innerHTML = paramFieldHtml(node, paramDef)
     const field = wrap.firstElementChild
     field.querySelector('[data-param]').addEventListener('change', (e) => {
       node.params[paramDef.key] = paramDef.type === 'select' ? e.target.value : Number(e.target.value) || e.target.value
+      // A changed param (e.g. radiusMode) can change some other field's
+      // showIf result — re-render so that takes effect immediately instead
+      // of waiting for an unrelated render to catch up.
+      renderAll()
     })
     el.appendChild(field)
   }
@@ -872,6 +881,7 @@ class SimUnit {
     this.damage = stats.damage
     this.attackRange = stats.attackRange
     this.attackIntervalMs = stats.attackIntervalMs
+    this.aimMs = stats.aimMs ?? 0
     this.speed = stats.speed || 0
     this.hitRadius = { hero: 1.6, mob: 1, tower: 4, base: 6 }[this.kind] ?? 1.5
     this.alive = true
@@ -889,8 +899,9 @@ class SimUnit {
     this.bounceFromYaw = 0
     this.bounceToYaw = 0
     this.bounceStart = -Infinity
-    this.aimTarget = null
-    this.aimStart = 0
+    this.attackTarget = null
+    this.attackAimStart = 0
+    this.attackLastTickAt = null
     this.onDeath = null
     this.ability = this.kind === 'hero' && !this.isAce ? HERO_ABILITY[preset.role] : null
     // Only heroes are piloted — mobs/towers/bases must NOT have this
@@ -1144,10 +1155,10 @@ function clearSimHighlights() {
 }
 
 // Green (sim-active) means this node ran AND succeeded this tick — for
-// Seek, that means it actually moved/steered toward something. Amber
-// (sim-failed) means it was reached but returned failure (e.g. Seek with
-// no acquired target, or Basic Attack still on cooldown) — reached, but
-// had no effect, which reads very differently from "it did the thing."
+// Move, that means it actually moved/steered toward something (or the
+// objective). Amber (sim-failed) means it was reached but returned failure
+// (e.g. Attack with nothing in range) — reached, but had no effect, which
+// reads very differently from "it did the thing."
 function applySimHighlights(trace) {
   clearSimHighlights()
   for (const [id, status] of Object.entries(trace)) {

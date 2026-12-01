@@ -5,7 +5,7 @@ import { SHIELD_DAMAGE_REDUCTION, TOWER_PROTECTED_DAMAGE_REDUCTION } from '../co
 // state; the Three.js mesh is a plain property, not inherited — see
 // .scratch/wando-gogu-arts/map.md for the overall design.
 export class Unit {
-  constructor({ team, kind, hp, damage, attackRange, attackIntervalMs, mesh, speed = 0 }) {
+  constructor({ team, kind, hp, damage, attackRange, attackIntervalMs, aimMs = 0, mesh, speed = 0 }) {
     this.team = team
     this.kind = kind // 'hero' | 'mob' | 'tower' | 'base'
     this.maxHp = hp
@@ -18,6 +18,11 @@ export class Unit {
     this.damage = damage
     this.attackRange = attackRange
     this.attackIntervalMs = attackIntervalMs
+    // How long Attack (blockLibrary.js) aims before a committed shot
+    // actually lands — a property of what kind of unit this is, not
+    // something a tree specifies. 0 (every unit but towers) means instant;
+    // see TOWER_STATS.aimMs for the one case that telegraphs.
+    this.aimMs = aimMs
     this.mesh = mesh
     // A bounding-sphere radius of the mesh's own geometry — ai.js's
     // findForwardTarget adds this to its hit tolerance, so a shot that
@@ -28,13 +33,28 @@ export class Unit {
     this.hitRadius = new THREE.Box3().setFromObject(mesh).getBoundingSphere(new THREE.Sphere()).radius
     this.speed = speed
     this.alive = true
+    // Set the moment a shot actually fires (not when aiming starts) — the
+    // one true cooldown gate (see canAttack/Attack, blockLibrary.js).
+    // Persists regardless of which action the tree calls on later ticks,
+    // so swapping away from Attack and back can't be used to dodge it.
     this.lastAttackAt = -Infinity
-    // Set by blockLibrary.js's Acquire Nearest Enemy action whenever it
-    // finds someone (cleared to null when it doesn't) — persists past this
-    // tick, unlike the per-tick ctx.target blackboard, so another unit's
-    // own tree can ask "is this candidate currently targeting a tower?" via
-    // Acquire's attackingKind filter.
+    // Set by blockLibrary.js's Move/Attack actions whenever either finds
+    // someone (cleared to null when it doesn't) — persists past this tick,
+    // unlike the per-tick ctx blackboard, so another unit's own tree can
+    // ask "is this candidate currently targeting a tower?" via Move/
+    // Attack's attackingKind filter.
     this.currentTarget = null
+    // Attack's own in-progress-aim state — see blockLibrary.js's 'attack'.
+    // attackTarget is null whenever idle (not currently aiming at
+    // anything); attackAimStart is only meaningful while it's set.
+    // attackLastTickAt is purely so Attack can tell whether it actually ran
+    // on the immediately preceding tick — if a gap is detected (the tree
+    // picked a different action, e.g. Move, for at least one tick), any
+    // in-progress aim is interrupted. None of this touches lastAttackAt
+    // above, which is what actually gates the cooldown.
+    this.attackTarget = null
+    this.attackAimStart = 0
+    this.attackLastTickAt = null
     this.lastDamagedBy = null // who most recently hit this unit — see World.awardGold
     // Only ever set on the player's hero, by main.js, while the dev-only AI
     // debug mode is active — she's frozen and can't bounce off collisions

@@ -154,12 +154,54 @@ window.__debug.hud = hud // debugging/automated smoke tests only
 
 const steering = createSteeringController(renderer)
 
-// AI tree inspection/testing lives entirely in editor.html's Simulate mode
-// now — see .scratch/wando-gogu-arts/issues/09-ai-decision-trees.md. The
-// in-game AI Debug mode this used to gate (spectate + per-unit tree trace)
-// is gone; isPlayerFrozen only ever reflects the shop panel these days.
+// Dev-only in-game AI debug mode (hud.js's "🔍 AI Debug" button, DEV-gated
+// there) — spectate instead of piloting Wando: she holds still (reuses the
+// same playerFrozen the shop panel already uses — see isPlayerFrozen below)
+// and her gun/rocket/turbo are locked out, while clicking any mob/tower/
+// hero watches that unit's decision tree evaluate live in hud.js's panel,
+// against the real running match (editor.html's Simulate mode covers
+// testing a tree in a sandbox; this is for a bug that only shows up with
+// the real spawner/wave timing/every-other-unit-acting-at-once).
+let debugMode = false
+const debugRaycaster = new THREE.Raycaster()
+
 function isPlayerFrozen() {
-  return hud.isShopOpen()
+  return hud.isShopOpen() || debugMode
+}
+
+if (hud.debugButton) {
+  hud.debugButton.addEventListener('pointerdown', () => {
+    debugMode = !debugMode
+    hud.setDebugPanelVisible(debugMode)
+    world.setDebugUnit(null)
+    // She's frozen and can't bounce/dodge while spectating (see
+    // isPlayerFrozen above) — without this she'd just stand there and get
+    // farmed by whatever's still fighting nearby.
+    wando.invulnerable = debugMode
+    if (debugMode) hud.renderDebugUnit(null, null, {})
+  })
+
+  renderer.domElement.addEventListener('pointerdown', (e) => {
+    if (!debugMode) return
+    const rect = renderer.domElement.getBoundingClientRect()
+    const ndc = new THREE.Vector2(
+      ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      -((e.clientY - rect.top) / rect.height) * 2 + 1
+    )
+    debugRaycaster.setFromCamera(ndc, camera)
+    let closest = null
+    let closestDist = Infinity
+    for (const unit of world.allAlive()) {
+      if (unit.isPlayer) continue // nothing to observe — she's piloted, not tree-driven
+      const hits = debugRaycaster.intersectObject(unit.mesh, true)
+      if (hits.length && hits[0].distance < closestDist) {
+        closestDist = hits[0].distance
+        closest = unit
+      }
+    }
+    world.setDebugUnit(closest)
+    hud.renderDebugUnit(closest, closest ? world.treeFor(closest) : null, world.debugTrace)
+  })
 }
 
 hud.abilityButton.addEventListener('pointerdown', () => {
@@ -412,6 +454,12 @@ function animate() {
     hud.showMatchOver(world.winner === TEAM.ALLY)
   }
 
+  // Dev-only AI debug panel — re-render every frame so the selected unit's
+  // trace stays live (World.update just refreshed world.debugTrace above).
+  if (debugMode && world.debugUnit) {
+    hud.renderDebugUnit(world.debugUnit, world.treeFor(world.debugUnit), world.debugTrace)
+  }
+
   if (wasAlive && !wando.alive) startCrash(now)
   wasAlive = wando.alive
   if (crash) updateCrash(now, dt)
@@ -521,7 +569,7 @@ function animate() {
     )
   hud.setTowerStates(towerStates(TEAM.ALLY), towerStates(TEAM.ENEMY))
   hud.setCrosshairVisible(!crash)
-  hud.setTargetedWarning(world.towers.some((t) => t.alive && t.aimTarget === wando))
+  hud.setTargetedWarning(world.towers.some((t) => t.alive && t.attackTarget === wando))
   hud.setRespawnCountdown(
     crash?.phase === 'grounded' ? Math.ceil((RESPAWN_MS - (now - crash.countdownStart)) / 1000) : null
   )

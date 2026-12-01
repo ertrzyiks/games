@@ -3,6 +3,13 @@
 // overlay. See .scratch/wando-gogu-arts/issues/04-towers-base.md and
 // 06-controls-camera.md.
 import { MODULE_CATALOG, TEAM, ABILITY_IDS, ABILITY_MAX_TIER } from './config.js'
+import { BLOCK_CATALOG } from './aiTrees/blockLibrary.js'
+
+// For the dev-only AI debug panel below — maps a tree node's type/block id
+// to its editor-facing label, and this tick's per-node status to a color.
+const DEBUG_BLOCKS_BY_ID = Object.fromEntries(BLOCK_CATALOG.map((b) => [b.id, b]))
+const DEBUG_STATUS_COLOR = { success: '#3ddc73', failure: '#ff5a5a' }
+const DEBUG_NOT_RUN_COLOR = '#4a5468'
 
 const SLOT_LABEL = { cannon: 'Cannon', armor: 'Armor', engine: 'Engine', utility: 'Utility', consumable: 'Consumable' }
 // Shared between the player-stats panel (below the HP gauge) and the shop
@@ -349,6 +356,8 @@ export function createHud(container) {
   // .scratch/wando-gogu-arts/issues/09-ai-decision-trees.md. Vite replaces
   // import.meta.env.DEV with a literal `false` in the production build, so
   // this branch is dead code there and the link never ships to players.
+  let debugButton = null
+  let debugPanel = null
   if (import.meta.env.DEV) {
     const editorLink = document.createElement('a')
     editorLink.textContent = '✎ AI Editor'
@@ -359,6 +368,29 @@ export function createHud(container) {
       'position:absolute;top:52px;right:10px;font-size:11px;color:#9b6bff;' +
       'text-shadow:0 0 3px #000;pointer-events:auto;text-decoration:underline'
     root.appendChild(editorLink)
+
+    // Dev-only in-game AI debug mode (main.js) — click any mob/tower/hero
+    // in the live match to watch its decision tree evaluate, node by node,
+    // against the real running World state (not a Simulate-mode sandbox —
+    // for diagnosing something that only shows up with the real spawner,
+    // real wave timing, every other unit acting at once, etc.). Same
+    // DEV-only gating/reasoning as the editor link above.
+    debugButton = document.createElement('button')
+    debugButton.textContent = '🔍 AI Debug'
+    debugButton.style.cssText =
+      'position:absolute;top:70px;right:10px;font-size:11px;color:#9b6bff;background:none;' +
+      'border:1px solid #9b6bff;border-radius:4px;padding:2px 6px;pointer-events:auto;cursor:pointer'
+    root.appendChild(debugButton)
+
+    debugPanel = document.createElement('div')
+    // z-index pinned above every other HUD layer (nothing else in this file
+    // sets one, so default DOM-order stacking would otherwise put later-
+    // appended elements like the match-over overlay in front of this).
+    debugPanel.style.cssText =
+      'position:absolute;top:10px;left:10px;z-index:1000;max-width:340px;max-height:80vh;overflow-y:auto;' +
+      'background:rgba(10,15,23,0.92);border:1px solid #3a4356;border-radius:8px;padding:10px;' +
+      'font-size:11px;line-height:1.5;color:#e8ecf1;display:none;pointer-events:auto'
+    root.appendChild(debugPanel)
   }
 
   // Respawn countdown — shown only while Wando's crash sequence is grounded.
@@ -928,6 +960,40 @@ export function createHud(container) {
     turboButton: turbo.button,
     shieldButton: shield.button,
     restartButton: restartBtn,
+    debugButton,
+    setDebugPanelVisible(visible) {
+      if (debugPanel) debugPanel.style.display = visible ? 'block' : 'none'
+    },
+    // `unit` only for its label/team/hp (debug panel header); `treeRoot` is
+    // the static tree shape (aiTrees/registry.js) the unit's kind runs;
+    // `trace` is World.debugTrace, this tick's node id -> 'success'/
+    // 'failure' (a node missing from it simply wasn't reached this tick —
+    // e.g. a selector branch a success upstream short-circuited).
+    renderDebugUnit(unit, treeRoot, trace) {
+      if (!debugPanel) return
+      if (!unit) {
+        debugPanel.innerHTML = '<div style="color:#8fa0b8">Click a unit (mob, tower, or a hero) to watch its AI tree.</div>'
+        return
+      }
+      const renderNode = (node) => {
+        const def = DEBUG_BLOCKS_BY_ID[node.type] || DEBUG_BLOCKS_BY_ID[node.block]
+        const status = trace[node.id]
+        const color = DEBUG_STATUS_COLOR[status] || DEBUG_NOT_RUN_COLOR
+        const label = def ? def.label : node.type
+        const params = Object.entries(node.params || {})
+          .map(([k, v]) => `${k}=${v}`)
+          .join(', ')
+        let html =
+          `<div style="margin-left:10px;border-left:2px solid ${color};padding-left:6px;margin-top:3px">` +
+          `<span style="color:${color};font-weight:bold">${label}</span>`
+        if (params) html += ` <span style="color:#8fa0b8">(${params})</span>`
+        for (const child of node.children || []) html += renderNode(child)
+        html += '</div>'
+        return html
+      }
+      const header = `<div style="font-weight:bold;margin-bottom:4px">${unit.kind}${unit.isAce ? ' (ace)' : ''} — ${Math.round(unit.hp)}/${unit.maxHp} hp${unit.alive ? '' : ' (dead)'}</div>`
+      debugPanel.innerHTML = header + (treeRoot ? renderNode(treeRoot) : '<div style="color:#8fa0b8">No tree assigned.</div>')
+    },
     // `baseMaxHp` (Hero.baseMaxHp — her level-1/no-modules max) defaults to
     // `maxHp` so a caller that doesn't pass it just gets the old
     // all-one-color behavior (no bonus zone to carve out).

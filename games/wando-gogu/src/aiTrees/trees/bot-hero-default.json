@@ -2,7 +2,7 @@
   "id": "bot-hero-default",
   "name": "Bot Hero — Chase, Orbit, and Attack",
   "root": {
-    "id": "n1",
+    "id": "ROOT",
     "type": "all",
     "params": {},
     "children": [
@@ -10,41 +10,16 @@
         "id": "n2",
         "type": "action",
         "params": {
+          "radiusMode": "custom",
           "radius": 20,
-          "unitType": "any"
+          "unitType": "any",
+          "attackingKind": "any",
+          "hpBelowPct": "100",
+          "orbit": "true",
+          "orbitDistanceFrac": 0.6,
+          "steerGain": 2.5
         },
-        "block": "acquire-nearest-enemy"
-      },
-      {
-        "id": "n3",
-        "type": "selector",
-        "params": {},
-        "children": [
-          {
-            "id": "n4",
-            "type": "condition",
-            "params": {},
-            "block": "has-target",
-            "children": [
-              {
-                "id": "n5",
-                "type": "action",
-                "params": {
-                  "which": "target"
-                },
-                "block": "seek"
-              }
-            ]
-          },
-          {
-            "id": "n6",
-            "type": "action",
-            "params": {
-              "which": "objective"
-            },
-            "block": "seek"
-          }
-        ]
+        "block": "move"
       },
       {
         "id": "n7",
@@ -53,45 +28,29 @@
         "block": "fly-forward"
       },
       {
-        "id": "n8",
-        "type": "condition",
+        "id": "n10",
+        "type": "action",
+        "params": {
+          "radiusMode": "withinAttackRange",
+          "unitType": "any",
+          "attackingKind": "any",
+          "hpBelowPct": "100"
+        },
+        "block": "attack"
+      },
+      {
+        "id": "n11",
+        "type": "action",
         "params": {},
-        "block": "target-in-attack-range",
-        "children": [
-          {
-            "id": "n9",
-            "type": "all",
-            "params": {},
-            "children": [
-              {
-                "id": "n10",
-                "type": "action",
-                "params": {},
-                "block": "basic-attack"
-              },
-              {
-                "id": "n11",
-                "type": "action",
-                "params": {},
-                "block": "use-role-ability"
-              }
-            ]
-          }
-        ]
+        "block": "use-role-ability"
       }
     ]
   },
   "layout": {
-    "n1": { "x": 80, "y": 80 },
-    "n2": { "x": 290, "y": 40 },
-    "n3": { "x": 290, "y": 160.12 },
-    "n4": { "x": 520, "y": 160.12 },
-    "n5": { "x": 750, "y": 160.12 },
-    "n6": { "x": 520, "y": 280.24 },
-    "n7": { "x": 290, "y": 400.36 },
-    "n8": { "x": 290, "y": 520.48 },
-    "n9": { "x": 520, "y": 520.48 },
-    "n10": { "x": 750, "y": 520.48 },
-    "n11": { "x": 750, "y": 640.6 }
+    "n2": { "x": 310, "y": 40 },
+    "n7": { "x": 310, "y": 160 },
+    "n10": { "x": 310, "y": 280 },
+    "n11": { "x": 310, "y": 400 },
+    "ROOT": { "x": 80, "y": 220 }
   }
 }

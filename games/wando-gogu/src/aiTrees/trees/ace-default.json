@@ -15,49 +15,6 @@
         "block": "collision-death"
       },
       {
-        "id": "n3",
-        "type": "selector",
-        "params": {},
-        "children": [
-          {
-            "id": "n4",
-            "type": "action",
-            "params": {
-              "radius": 20,
-              "unitType": "player"
-            },
-            "block": "acquire-nearest-enemy"
-          },
-          {
-            "id": "n22",
-            "type": "action",
-            "params": {
-              "radius": 90,
-              "unitType": "mob"
-            },
-            "block": "acquire-nearest-enemy"
-          },
-          {
-            "id": "n23",
-            "type": "action",
-            "params": {
-              "radius": 90,
-              "unitType": "tower"
-            },
-            "block": "acquire-nearest-enemy"
-          },
-          {
-            "id": "n5",
-            "type": "action",
-            "params": {
-              "radius": 90,
-              "unitType": "base"
-            },
-            "block": "acquire-nearest-enemy"
-          }
-        ]
-      },
-      {
         "id": "n6",
         "type": "selector",
         "params": {},
@@ -81,20 +38,52 @@
             ]
           },
           {
-            "id": "n10",
+            "id": "n4",
             "type": "action",
             "params": {
-              "which": "target"
+              "radiusMode": "custom",
+              "radius": 20,
+              "unitType": "player",
+              "attackingKind": "any",
+              "hpBelowPct": "100"
             },
-            "block": "seek"
+            "block": "move"
           },
           {
-            "id": "n11",
+            "id": "n22",
             "type": "action",
             "params": {
-              "which": "objective"
+              "radiusMode": "custom",
+              "radius": 90,
+              "unitType": "mob",
+              "attackingKind": "any",
+              "hpBelowPct": "100"
             },
-            "block": "seek"
+            "block": "move"
+          },
+          {
+            "id": "n23",
+            "type": "action",
+            "params": {
+              "radiusMode": "custom",
+              "radius": 90,
+              "unitType": "tower",
+              "attackingKind": "any",
+              "hpBelowPct": "100"
+            },
+            "block": "move"
+          },
+          {
+            "id": "n5",
+            "type": "action",
+            "params": {
+              "radiusMode": "custom",
+              "radius": 90,
+              "unitType": "base",
+              "attackingKind": "any",
+              "hpBelowPct": "100"
+            },
+            "block": "move"
           }
         ]
       },
@@ -105,18 +94,15 @@
         "block": "fly-forward"
       },
       {
-        "id": "n14",
-        "type": "condition",
-        "params": {},
-        "block": "target-in-attack-range",
-        "children": [
-          {
-            "id": "n15",
-            "type": "action",
-            "params": {},
-            "block": "basic-attack"
-          }
-        ]
+        "id": "n15",
+        "type": "action",
+        "params": {
+          "radiusMode": "withinAttackRange",
+          "unitType": "any",
+          "attackingKind": "any",
+          "hpBelowPct": "100"
+        },
+        "block": "attack"
       },
       {
         "id": "n17",
@@ -147,77 +133,19 @@
     ]
   },
   "layout": {
-    "n2": {
-      "x": 290,
-      "y": 40
-    },
-    "n4": {
-      "x": 520,
-      "y": 160.12
-    },
-    "n5": {
-      "x": 520,
-      "y": 520.48
-    },
-    "n22": {
-      "x": 520,
-      "y": 280.24
-    },
-    "n23": {
-      "x": 520,
-      "y": 400.36
-    },
-    "n3": {
-      "x": 290,
-      "y": 160.12
-    },
-    "n8": {
-      "x": 520,
-      "y": 280.24
-    },
-    "n9": {
-      "x": 750,
-      "y": 280.24
-    },
-    "n10": {
-      "x": 520,
-      "y": 400.35999999999996
-    },
-    "n11": {
-      "x": 520,
-      "y": 520.48
-    },
-    "n6": {
-      "x": 290,
-      "y": 280.24
-    },
-    "n12": {
-      "x": 290,
-      "y": 400.36
-    },
-    "n14": {
-      "x": 290,
-      "y": 520.48
-    },
-    "n15": {
-      "x": 520,
-      "y": 520.48
-    },
-    "n17": {
-      "x": 290,
-      "y": 640.6
-    },
-    "n18": {
-      "x": 520,
-      "y": 640.6
-    },
-    "n19": {
-      "x": 290,
-      "y": 760.72
-    },
-    "n1": {
-      "x": 80,
-      "y": 80
-    }
+    "n2": { "x": 310, "y": 40 },
+    "n6": { "x": 310, "y": 160 },
+    "n8": { "x": 540, "y": 120 },
+    "n9": { "x": 770, "y": 120 },
+    "n4": { "x": 540, "y": 200 },
+    "n22": { "x": 540, "y": 280 },
+    "n23": { "x": 540, "y": 360 },
+    "n5": { "x": 540, "y": 440 },
+    "n12": { "x": 310, "y": 520 },
+    "n15": { "x": 310, "y": 600 },
+    "n17": { "x": 310, "y": 680 },
+    "n18": { "x": 540, "y": 680 },
+    "n19": { "x": 310, "y": 760 },
+    "n1": { "x": 80, "y": 400 }
   }
 }
