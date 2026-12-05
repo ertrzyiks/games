@@ -351,36 +351,67 @@ export function createHud(container) {
   goldPopupLayer.style.cssText = 'position:absolute;top:32px;right:10px'
   root.appendChild(goldPopupLayer)
 
-  // Dev-only link to the AI decision-tree editor (editor.html), which now
-  // also hosts tree inspection/testing itself (its Simulate mode) — see
+  // Dev-only controls (AI editor link, in-game AI debug mode, "reload AI"
+  // live-refetch) all live behind one "⚙ Dev" button instead of each
+  // getting its own always-visible spot in the corner — see
   // .scratch/wando-gogu-arts/issues/09-ai-decision-trees.md. Vite replaces
   // import.meta.env.DEV with a literal `false` in the production build, so
-  // this branch is dead code there and the link never ships to players.
+  // this whole branch is dead code there and nothing here ships to players.
   let debugButton = null
   let debugPanel = null
+  let reloadAiButton = null
   if (import.meta.env.DEV) {
+    const devMenuButton = document.createElement('button')
+    devMenuButton.textContent = '⚙ Dev'
+    devMenuButton.style.cssText =
+      'position:absolute;top:52px;right:10px;font-size:11px;color:#9b6bff;background:none;' +
+      'border:1px solid #9b6bff;border-radius:4px;padding:2px 6px;pointer-events:auto;cursor:pointer'
+    root.appendChild(devMenuButton)
+
+    const devMenu = document.createElement('div')
+    devMenu.style.cssText =
+      'position:absolute;top:74px;right:10px;display:none;flex-direction:column;gap:4px;' +
+      'background:rgba(10,15,23,0.92);border:1px solid #3a4356;border-radius:6px;padding:6px;pointer-events:auto'
+    root.appendChild(devMenu)
+
+    devMenuButton.addEventListener('click', () => {
+      devMenu.style.display = devMenu.style.display === 'none' ? 'flex' : 'none'
+    })
+
+    // Dev-only link to the AI decision-tree editor (editor.html), which now
+    // also hosts tree inspection/testing itself (its Simulate mode).
     const editorLink = document.createElement('a')
     editorLink.textContent = '✎ AI Editor'
     editorLink.href = './editor.html'
     editorLink.target = '_blank'
     editorLink.rel = 'noopener'
-    editorLink.style.cssText =
-      'position:absolute;top:52px;right:10px;font-size:11px;color:#9b6bff;' +
-      'text-shadow:0 0 3px #000;pointer-events:auto;text-decoration:underline'
-    root.appendChild(editorLink)
+    editorLink.style.cssText = 'font-size:11px;color:#9b6bff;text-decoration:underline;white-space:nowrap'
+    devMenu.appendChild(editorLink)
 
     // Dev-only in-game AI debug mode (main.js) — click any mob/tower/hero
     // in the live match to watch its decision tree evaluate, node by node,
     // against the real running World state (not a Simulate-mode sandbox —
     // for diagnosing something that only shows up with the real spawner,
-    // real wave timing, every other unit acting at once, etc.). Same
-    // DEV-only gating/reasoning as the editor link above.
+    // real wave timing, every other unit acting at once, etc.).
     debugButton = document.createElement('button')
     debugButton.textContent = '🔍 AI Debug'
     debugButton.style.cssText =
-      'position:absolute;top:70px;right:10px;font-size:11px;color:#9b6bff;background:none;' +
-      'border:1px solid #9b6bff;border-radius:4px;padding:2px 6px;pointer-events:auto;cursor:pointer'
-    root.appendChild(debugButton)
+      'font-size:11px;color:#9b6bff;background:none;border:1px solid #9b6bff;border-radius:4px;' +
+      'padding:2px 6px;cursor:pointer;white-space:nowrap'
+    devMenu.appendChild(debugButton)
+
+    // Dev-only live refetch of the tree JSON files from editor.html's
+    // dev-server API (main.js wires this to World.reloadTrees) — those
+    // writes are deliberately excluded from Vite's watcher (see
+    // vite.config.js) so saving from the editor never auto-reloads this
+    // tab's own match; this is the manual way to pull a saved tree in
+    // without losing the running match.
+    reloadAiButton = document.createElement('button')
+    reloadAiButton.textContent = '⟳ Reload AI'
+    reloadAiButton.style.cssText =
+      'font-size:11px;color:#9b6bff;background:none;border:1px solid #9b6bff;border-radius:4px;' +
+      'padding:2px 6px;cursor:pointer;white-space:nowrap'
+    devMenu.appendChild(reloadAiButton)
 
     debugPanel = document.createElement('div')
     // z-index pinned above every other HUD layer (nothing else in this file
@@ -961,6 +992,7 @@ export function createHud(container) {
     shieldButton: shield.button,
     restartButton: restartBtn,
     debugButton,
+    reloadAiButton,
     setDebugPanelVisible(visible) {
       if (debugPanel) debugPanel.style.display = visible ? 'block' : 'none'
     },

@@ -791,6 +791,10 @@ async function buildAssignmentsPanel(treeList) {
 
 buildPalette()
 document.getElementById('save-tree-btn').addEventListener('click', saveTree)
+document.getElementById('autolayout-btn').addEventListener('click', () => {
+  tidyLayout()
+  renderAll()
+})
 document.getElementById('new-tree-btn').addEventListener('click', () => newTree().then(() => buildAssignmentsPanel(treeSelect ? Array.from(treeSelect.options).map((o) => ({ id: o.value, name: o.textContent })) : [])))
 treeSelect.addEventListener('change', () => loadTree(treeSelect.value))
 

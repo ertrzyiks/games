@@ -7,6 +7,18 @@
     "params": {},
     "children": [
       {
+        "id": "n3",
+        "type": "action",
+        "params": {
+          "radiusMode": "withinAttackRange",
+          "radius": 90,
+          "unitType": "player",
+          "attackingKind": "any",
+          "hpBelowPct": "100"
+        },
+        "block": "attack"
+      },
+      {
         "id": "n2",
         "type": "action",
         "params": {
@@ -20,7 +32,17 @@
     ]
   },
   "layout": {
-    "n2": { "x": 310, "y": 40 },
-    "ROOT": { "x": 80, "y": 40 }
+    "n2": {
+      "x": 388.9140625,
+      "y": 319.41015625
+    },
+    "ROOT": {
+      "x": 80,
+      "y": 221
+    },
+    "n3": {
+      "x": 393.40625,
+      "y": 50.91796875
+    }
   }
 }
