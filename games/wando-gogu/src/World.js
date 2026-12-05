@@ -4,6 +4,7 @@ import { createEffectsSystem } from './effects.js'
 import { createRubbleMesh } from './visuals.js'
 import { runTree } from './aiTrees/interpreter.js'
 import { getTreeForUnitType } from './aiTrees/registry.js'
+import { terrainHeightAt } from './terrain.js'
 import {
   TEAM,
   BASE_Z,
@@ -112,6 +113,25 @@ export class World {
     return this.debugTrace
   }
 
+  // Dev-only "Reload AI" button (main.js) — re-fetches the tree files from
+  // editor.html's dev-server API (vite.config.js) and swaps them in, live,
+  // without a page reload. Needed because that API's writes are
+  // deliberately excluded from Vite's watcher (see vite.config.js), so the
+  // static imports in aiTrees/registry.js this._mobTree etc. came from at
+  // construction never update on their own — this is the manual escape
+  // hatch for whoever's at the keyboard to pull in a tree they just saved
+  // from the editor without losing the running match.
+  async reloadTrees() {
+    const assignments = await fetch('/api/ai-assignments').then((r) => r.json())
+    const [mob, tower, ace, hero] = await Promise.all(
+      ['mob', 'tower', 'ace', 'hero'].map((kind) => fetch(`/api/ai-trees/${assignments[kind]}`).then((r) => r.json()))
+    )
+    this._mobTree = mob.root
+    this._towerTree = tower.root
+    this._aceTree = ace.root
+    this._botHeroTree = hero.root
+  }
+
   // Which static tree (see aiTrees/registry.js) a given unit runs — used by
   // update() to pick the right tree per unit. The player's own hero has no
   // tree at all — she's piloted (see update()'s isPlayer branch below).
@@ -166,11 +186,13 @@ export class World {
     tower.attackTarget = null
     tower.mesh.visible = false // also hides its health-bar child
     const rubble = createRubbleMesh()
-    // Only x/z, not y: tower.mesh.position.y is lifted to sit the cylinder's
+    // Not tower.mesh.position.y: that's lifted to sit the cylinder's
     // *center* at the right height for its base to touch the ground, but
-    // the rubble chunks are already built expecting a ground-level (y≈0)
-    // parent — copying the tower's y too left rubble floating in midair.
-    rubble.position.set(tower.mesh.position.x, 0, tower.mesh.position.z)
+    // the rubble chunks are already built expecting a ground-level parent
+    // — copying the tower's y too left rubble floating in midair. Still
+    // needs the terrain's own height though, now that towers stand on a
+    // hill (terrain.js) rather than flat ground.
+    rubble.position.set(tower.mesh.position.x, terrainHeightAt(tower.mesh.position.x, tower.mesh.position.z), tower.mesh.position.z)
     this.scene.add(rubble)
   }
 
@@ -430,6 +452,7 @@ export class World {
 
     for (const mob of this.mobs) {
       runTree(this._mobTree, mob, this, now, dt, this._traceFor(mob))
+      mob.followTerrain() // re-sit on the ground after this tick's move — see Mob.js
     }
     this._separateMobs()
 

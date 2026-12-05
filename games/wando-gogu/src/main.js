@@ -9,6 +9,7 @@ import {
   createPlayerShipMesh,
   createScenery,
   createShopZoneDome,
+  createValleyDecor,
   SHIP_CHOICES,
 } from './visuals.js'
 import { pickShip } from './shipPicker.js'
@@ -72,6 +73,7 @@ const ground = createGround(LANE_LENGTH, ARENA_HALF_WIDTH * 2)
 scene.add(ground)
 scene.add(createLanePaths(LANE_X, LANE_LENGTH, LANE_WIDTH, LANE_BRANCH_DIST))
 scene.add(createScenery(ARENA_HALF_WIDTH, LANE_HALF))
+scene.add(createValleyDecor(LANE_X, LANE_WIDTH, ARENA_HALF_WIDTH, LANE_HALF))
 
 const world = new World(scene)
 
@@ -201,6 +203,22 @@ if (hud.debugButton) {
     }
     world.setDebugUnit(closest)
     hud.renderDebugUnit(closest, closest ? world.treeFor(closest) : null, world.debugTrace)
+  })
+}
+
+if (hud.reloadAiButton) {
+  hud.reloadAiButton.addEventListener('pointerdown', async () => {
+    const label = hud.reloadAiButton.textContent
+    await world.reloadTrees()
+    // Re-render the debug panel too, in case the unit being watched (or
+    // its tree's shape) changed as part of the reload.
+    if (debugMode && world.debugUnit) {
+      hud.renderDebugUnit(world.debugUnit, world.treeFor(world.debugUnit), world.debugTrace)
+    }
+    hud.reloadAiButton.textContent = '✓ Reloaded'
+    setTimeout(() => {
+      hud.reloadAiButton.textContent = label
+    }, 800)
   })
 }
 

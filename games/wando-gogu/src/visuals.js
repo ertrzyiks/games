@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { HERO_ROLES, TEAM_COLOR, BASE_Z, otherTeam } from './config.js'
 import { bakeUnit } from './models/common.js'
+import { HILLS, terrainHeightAt } from './terrain.js'
 import * as armor from './models/armor.js'
 import * as sleek from './models/sleek.js'
 import * as drone from './models/drone.js'
@@ -115,8 +116,26 @@ export function createRubbleMesh() {
 // margin beyond Hero.flyForward's movement clamp (±ARENA_HALF_WIDTH,
 // ±laneHalf*1.1) so the camera — offset slightly ahead of the player's
 // hero — never pokes past the ground's edge into empty background.
+// Subdivided and displaced by terrain.js's terrainHeightAt so the bases'
+// and towers' hills are real geometry, not just flat ground beneath a
+// floating model — a ~6-unit grid is coarse enough to stay cheap (this is
+// built once, not per frame) while still reading as smooth hills rather
+// than a faceted mess at the touch-screen viewing distance this needs to
+// render well at.
 export function createGround(laneLength, arenaWidth) {
-  const geometry = new THREE.PlaneGeometry(arenaWidth * 1.6, laneLength * 1.8)
+  const width = arenaWidth * 1.6
+  const depth = laneLength * 1.8
+  const segmentsX = Math.ceil(width / 6)
+  const segmentsZ = Math.ceil(depth / 6)
+  const geometry = new THREE.PlaneGeometry(width, depth, segmentsX, segmentsZ)
+  const pos = geometry.attributes.position
+  // Built flat in the XY plane before the rotation below sends it to XZ:
+  // a vertex's local (x, y) here is its world (x, -z) once rotated, so the
+  // local "height" axis (z, pre-rotation) needs world (x, -localY).
+  for (let i = 0; i < pos.count; i++) {
+    pos.setZ(i, terrainHeightAt(pos.getX(i), -pos.getY(i)))
+  }
+  geometry.computeVertexNormals()
   const material = new THREE.MeshStandardMaterial({ color: 0x3f6b3a })
   const mesh = new THREE.Mesh(geometry, material)
   mesh.rotation.x = -Math.PI / 2
@@ -199,10 +218,24 @@ export function createLanePaths(laneXs, laneLength, laneWidth, branchDist) {
   })
   const group = new THREE.Group()
   const half = laneLength / 2
+  // Subdivided and displaced the same way as createGround, offset by its
+  // own `path` material.polygonOffset plus a small +0.05 baked into every
+  // vertex's height (rather than a flat mesh.position.y, which only
+  // avoided z-fighting back when the ground was flat) — otherwise a strip
+  // crossing a base's or tower's hill would float above it on the way up
+  // and clip through it on the way down instead of hugging the slope.
   const strip = (x, z, w, d) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), material)
+    const segmentsW = Math.max(1, Math.round(w / 6))
+    const segmentsD = Math.max(1, Math.round(d / 6))
+    const geometry = new THREE.PlaneGeometry(w, d, segmentsW, segmentsD)
+    const pos = geometry.attributes.position
+    for (let i = 0; i < pos.count; i++) {
+      pos.setZ(i, terrainHeightAt(x + pos.getX(i), z - pos.getY(i)) + 0.05)
+    }
+    geometry.computeVertexNormals()
+    const m = new THREE.Mesh(geometry, material)
     m.rotation.x = -Math.PI / 2
-    m.position.set(x, 0.02, z)
+    m.position.set(x, 0, z)
     group.add(m)
   }
   const branchZ = half - branchDist
@@ -348,5 +381,72 @@ export function createScenery(arenaHalfWidth, laneHalf) {
     }
   }
 
+  return group
+}
+
+// A cluster of a few angular boulders — unlike createMountain's background
+// peaks, these sit inside the flyable arena, so low-poly and small enough
+// not to read as another hill.
+function createObstacle(x, z) {
+  const group = new THREE.Group()
+  const rockCount = 2 + Math.floor(Math.random() * 2)
+  for (let i = 0; i < rockCount; i++) {
+    const size = 1.1 + Math.random() * 1.5
+    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(size, 0), SCENERY_MATERIAL.rock)
+    rock.position.set((Math.random() - 0.5) * 2.4, size * 0.5, (Math.random() - 0.5) * 2.4)
+    rock.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI)
+    group.add(rock)
+  }
+  group.position.set(x, terrainHeightAt(x, z), z)
+  return group
+}
+
+// Reuses createBuilding's house, just sat at the valley floor's own height
+// instead of createScenery's fixed-y village backdrop.
+function createHome(x, z) {
+  const home = createBuilding(x, z)
+  home.position.y = terrainHeightAt(x, z)
+  return home
+}
+
+// Obstacles and homes scattered across the open valley floor *inside* the
+// arena — between the lanes and clear of every hill (HILLS, from
+// terrain.js) — so the ground the match is actually fought over has
+// texture too, not just the unreachable backdrop beyond it. Purely
+// cosmetic like createScenery's trees/mountains/village: no collision, so
+// a flying hero can pass over one without anything special happening.
+// `laneXs`/`laneWidth`/`arenaHalfWidth`/`laneHalf` are config.js's
+// LANE_X/LANE_WIDTH/ARENA_HALF_WIDTH/LANE_HALF.
+export function createValleyDecor(laneXs, laneWidth, arenaHalfWidth, laneHalf) {
+  const group = new THREE.Group()
+  const laneClearance = laneWidth * 1.3
+  const hillClearance = 6
+  const placed = []
+
+  const isClear = (x, z, spacing) => {
+    if (laneXs.some((laneX) => Math.abs(x - laneX) < laneClearance)) return false
+    if (HILLS.some((hill) => Math.hypot(x - hill.x, z - hill.z) < hill.radius + hillClearance)) return false
+    return placed.every((p) => Math.hypot(x - p.x, z - p.z) >= spacing)
+  }
+
+  const scatter = (count, spacing, build) => {
+    let attempts = 0
+    let added = 0
+    // Capped attempts (not just a while(added < count)) since a dense
+    // isClear + a bad draw could otherwise loop indefinitely instead of
+    // just placing fewer than `count`.
+    while (added < count && attempts < count * 40) {
+      attempts++
+      const x = (Math.random() - 0.5) * arenaHalfWidth * 1.8
+      const z = (Math.random() - 0.5) * laneHalf * 1.8
+      if (!isClear(x, z, spacing)) continue
+      group.add(build(x, z))
+      placed.push({ x, z })
+      added++
+    }
+  }
+
+  scatter(14, 16, createObstacle)
+  scatter(8, 20, createHome)
   return group
 }

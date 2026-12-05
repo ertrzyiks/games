@@ -206,7 +206,12 @@ export const COLLISION_ATTACK_LOCKOUT_MS = 1000
 // over this window, overriding her own steering input for just that long.
 export const COLLISION_BOUNCE_TURN_DEG = 25
 export const COLLISION_BOUNCE_TURN_MS = 450
-export const ALTITUDE_MIN = 1
+// 2026-12-05: raised (was 1) once bases/towers got real hills (see
+// terrain.js's BASE_HILL_HEIGHT/TOWER_HILL_HEIGHT, 6/3) — flight altitude
+// is still an absolute world height, not terrain-relative, so a hero
+// diving to the old minimum would have clipped straight into a hill's
+// peak. Clears the taller (base) hill with a few units of headroom.
+export const ALTITUDE_MIN = 8
 export const ALTITUDE_MAX = 28
 
 // attackRange was 2, then 3.5 — still tight melee. 40 makes mobs a
