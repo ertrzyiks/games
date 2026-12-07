@@ -1,0 +1,220 @@
+{
+  "id": "hero-defensive",
+  "name": "Hero — Defensive",
+  "root": {
+    "id": "ROOT",
+    "type": "all",
+    "params": {},
+    "children": [
+      {
+        "id": "collision",
+        "type": "action",
+        "params": {
+          "radius": 2.2
+        },
+        "block": "collision-death"
+      },
+      {
+        "id": "sel-move",
+        "type": "selector",
+        "params": {},
+        "children": [
+          {
+            "id": "flee-cond",
+            "type": "condition",
+            "params": {
+              "distance": 6
+            },
+            "block": "distance-to-target-below",
+            "children": [
+              {
+                "id": "flee",
+                "type": "action",
+                "params": {
+                  "distance": 20
+                },
+                "block": "flee-target"
+              }
+            ]
+          },
+          {
+            "id": "defend-seq",
+            "type": "sequence",
+            "params": {},
+            "children": [
+              {
+                "id": "defend-move",
+                "type": "action",
+                "params": {
+                  "radiusMode": "custom",
+                  "unitType": "any",
+                  "attackingKind": "tower",
+                  "hpBelowPct": "100",
+                  "orbit": "true",
+                  "orbitDistanceFrac": 0.6,
+                  "steerGain": 2.5,
+                  "radius": 80
+                },
+                "block": "move"
+              },
+              {
+                "id": "defend-ht",
+                "type": "condition",
+                "params": {},
+                "block": "has-target"
+              }
+            ]
+          },
+          {
+            "id": "farm-seq",
+            "type": "sequence",
+            "params": {},
+            "children": [
+              {
+                "id": "farm-move",
+                "type": "action",
+                "params": {
+                  "radiusMode": "custom",
+                  "unitType": "mob",
+                  "attackingKind": "any",
+                  "hpBelowPct": "100",
+                  "orbit": "true",
+                  "orbitDistanceFrac": 0.6,
+                  "steerGain": 2.5,
+                  "radius": 40
+                },
+                "block": "move"
+              },
+              {
+                "id": "farm-ht",
+                "type": "condition",
+                "params": {},
+                "block": "has-target"
+              }
+            ]
+          },
+          {
+            "id": "bonus-seq",
+            "type": "sequence",
+            "params": {},
+            "children": [
+              {
+                "id": "bonus-move",
+                "type": "action",
+                "params": {
+                  "radiusMode": "custom",
+                  "unitType": "hero",
+                  "attackingKind": "any",
+                  "hpBelowPct": "100",
+                  "orbit": "true",
+                  "orbitDistanceFrac": 0.6,
+                  "steerGain": 2.5,
+                  "radius": 40
+                },
+                "block": "move"
+              },
+              {
+                "id": "bonus-ht",
+                "type": "condition",
+                "params": {},
+                "block": "has-target"
+              }
+            ]
+          },
+          {
+            "id": "move-fallback",
+            "type": "action",
+            "params": {
+              "radiusMode": "unlimited",
+              "unitType": "any",
+              "attackingKind": "any",
+              "hpBelowPct": "100",
+              "orbit": "true",
+              "orbitDistanceFrac": 0.6,
+              "steerGain": 2.5
+            },
+            "block": "move"
+          }
+        ]
+      },
+      {
+        "id": "fly",
+        "type": "action",
+        "params": {},
+        "block": "fly-forward"
+      },
+      {
+        "id": "sel-attack",
+        "type": "selector",
+        "params": {},
+        "children": [
+          {
+            "id": "atk-0",
+            "type": "action",
+            "params": {
+              "radiusMode": "withinAttackRange",
+              "unitType": "any",
+              "attackingKind": "tower",
+              "hpBelowPct": "100"
+            },
+            "block": "attack"
+          },
+          {
+            "id": "atk-1",
+            "type": "action",
+            "params": {
+              "radiusMode": "withinAttackRange",
+              "unitType": "mob",
+              "attackingKind": "any",
+              "hpBelowPct": "100"
+            },
+            "block": "attack"
+          },
+          {
+            "id": "atk-2",
+            "type": "action",
+            "params": {
+              "radiusMode": "withinAttackRange",
+              "unitType": "any",
+              "attackingKind": "any",
+              "hpBelowPct": "100"
+            },
+            "block": "attack"
+          }
+        ]
+      },
+      {
+        "id": "ability",
+        "type": "action",
+        "params": {},
+        "block": "use-role-ability"
+      },
+      {
+        "id": "rocket-cond",
+        "type": "condition",
+        "params": {
+          "distance": 26
+        },
+        "block": "distance-to-target-below",
+        "children": [
+          {
+            "id": "rocket",
+            "type": "action",
+            "params": {
+              "cooldownMs": 6000
+            },
+            "block": "fire-rocket"
+          }
+        ]
+      },
+      {
+        "id": "turbo",
+        "type": "action",
+        "params": {
+          "cooldownMs": 7000
+        },
+        "block": "activate-turbo"
+      }
+    ]
+  }
+}

@@ -24,13 +24,17 @@ export class Unit {
     // see TOWER_STATS.aimMs for the one case that telegraphs.
     this.aimMs = aimMs
     this.mesh = mesh
-    // A bounding-sphere radius of the mesh's own geometry — ai.js's
-    // findForwardTarget adds this to its hit tolerance, so a shot that
-    // visually clips a big target (a tower or base is much wider than a
-    // hero/mob) still registers, not just one aimed at its exact center
-    // point. Computed generically from whatever mesh/group was built, so it
-    // never needs manual upkeep if a visual changes size.
-    this.hitRadius = new THREE.Box3().setFromObject(mesh).getBoundingSphere(new THREE.Sphere()).radius
+    // The mesh's own bounding sphere — projectiles.js tests every shot's
+    // path against it (radius scaled per kind by config.js's
+    // HIT_RADIUS_SCALE), so a big target (a tower or base is much wider
+    // than a hero/mob) is genuinely easier to hit than a small one.
+    // hitCenterY is the sphere center's height above mesh.position (models
+    // aren't centered on their origin), which is also where shots are aimed
+    // and fired from. Computed generically from whatever mesh/group was
+    // built, so it never needs manual upkeep if a visual changes size.
+    const hitSphere = new THREE.Box3().setFromObject(mesh).getBoundingSphere(new THREE.Sphere())
+    this.hitRadius = hitSphere.radius
+    this.hitCenterY = hitSphere.center.y - mesh.position.y
     this.speed = speed
     this.alive = true
     // Set the moment a shot actually fires (not when aiming starts) — the
@@ -82,20 +86,28 @@ export class Unit {
     return now - this.lastAttackAt >= this.attackIntervalMs
   }
 
+  // Instant (melee) hit. Ranged units go through projectiles.js's
+  // unitAttack instead, which fires a real, aimable projectile.
   attack(target, now) {
     this.lastAttackAt = now
-    target.takeDamage(this.damage, this)
+    target.takeDamage(this.damage, this, now)
   }
 
   // `attacker` is optional (e.g. nothing currently damages without one, but
   // this stays permissive) and is recorded on every hit, not just the killing
   // one, so by the time HP reaches 0 it already reflects whoever landed it —
   // World.js uses this to credit gold only for the player's own kills.
-  takeDamage(amount, attacker) {
+  // `now` defaults to performance.now() for any caller that predates this
+  // param, but every real call site threads its own already-in-scope `now`
+  // through instead — reading the wall clock here directly (rather than
+  // trusting the tick's own timestamp) is what breaks a fast-forwarded
+  // headless simulation, where simulated time and real elapsed time diverge
+  // (see aiTrees/matchSim.js).
+  takeDamage(amount, attacker, now = performance.now()) {
     if (!this.alive || this.invulnerable) return
     this.lastDamagedBy = attacker
     if (this.defense > 0) amount *= 1 - this.defense
-    if (performance.now() < this.damageReductionUntil) amount *= 1 - SHIELD_DAMAGE_REDUCTION
+    if (now < this.damageReductionUntil) amount *= 1 - SHIELD_DAMAGE_REDUCTION
     if (this.guardedBy?.alive) amount *= 1 - TOWER_PROTECTED_DAMAGE_REDUCTION
     if (this.shield > 0) {
       const absorbed = Math.min(this.shield, amount)
@@ -105,15 +117,17 @@ export class Unit {
     this.hp -= amount
     if (this.hp <= 0) {
       this.hp = 0
-      this.die()
+      this.die(now)
     }
   }
 
   // Subclasses override this for a visual death state (e.g. Tower's rubble
   // pile). `onDeath` is a separate, optional callback assigned externally
   // (World.js uses it for gold) so World doesn't need subclass-specific
-  // knowledge and subclasses don't need a World reference.
-  die() {
+  // knowledge and subclasses don't need a World reference. `now` is unused
+  // at this base level but threaded through so Hero's override (which needs
+  // it for its respawn timer) never has to fall back to the wall clock.
+  die(now) {
     this.alive = false
     this.onDeath?.(this)
   }

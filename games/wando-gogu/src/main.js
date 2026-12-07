@@ -15,10 +15,12 @@ import {
 import { pickShip } from './shipPicker.js'
 import { createSteeringController } from './input.js'
 import { manualAttack, fireRocket, activateTurbo, activateShield } from './ai.js'
+import { leadPoint, hitCenterOf, effectiveHitRadius } from './projectiles.js'
 import { updateHealthBars } from './healthbar.js'
 import { createHud } from './hud.js'
 import {
   TEAM,
+  PROJECTILE,
   TOWER_Z,
   BASE_Z,
   LANE_LENGTH,
@@ -125,18 +127,21 @@ const wando = new Hero(HERO_ROLES.VANGUARD, TEAM.ALLY, initialSpawn.x, initialSp
 })
 world.addHero(wando)
 
-// The enemy's single aggressive "ace" — its own distinct AI (a decision
-// tree, see aiTrees/) rather than the generic bot-hero chase loop the 2
-// bot heroes below (and every mob) use.
+// The enemy's roaming hero — an ordinary hero like any other (see
+// Hero.js's header comment: no "ace" unit kind exists); aiTreeKey: 'ace'
+// here is just a reward/display label (bigger gold/xp payout on death,
+// the HUD's "ACE" tag — see World.js's addHero, hud.js). She draws her AI
+// tree from the same assignments.json 'hero' pool as every other
+// non-player hero (World.js's _pickTree), not a separate Ace-only one.
 // Spawn randomized the same way as Wando's (randomHeroSpawn) — same rule
-// for both sides, not a player-only perk.
-const aceInitialSpawn = randomHeroSpawn(TEAM.ENEMY)
-world.addHero(new Hero(HERO_ROLES.VANGUARD, TEAM.ENEMY, aceInitialSpawn.x, aceInitialSpawn.z, { isAce: true }))
+// for every hero, not a player-only perk.
+const enemyRoamerSpawn = randomHeroSpawn(TEAM.ENEMY)
+world.addHero(new Hero(HERO_ROLES.VANGUARD, TEAM.ENEMY, enemyRoamerSpawn.x, enemyRoamerSpawn.z, { aiTreeKey: 'ace' }))
 
-// 2 bot heroes per side, alongside the player/ace — a ranged Marksman and
-// a tanky Sentinel, one pair patrolling each outer lane (LANE_X's first
-// and last entries; the player/ace roam freely and the center lane is
-// mob-only). Tree-driven like every other AI unit (see World.js's
+// 2 bot heroes per side, alongside the player/roamer — a ranged Marksman
+// and a tanky Sentinel, one pair patrolling each outer lane (LANE_X's
+// first and last entries; the player/roamer roam freely and the center
+// lane is mob-only). Tree-driven like every other AI unit (see World.js's
 // treeFor/aiTrees/trees/bot-hero-default.json), just more bodies in the
 // fight — no special-cased behavior of their own.
 const BOT_HERO_ROLES = [HERO_ROLES.MARKSMAN, HERO_ROLES.SENTINEL]
@@ -175,6 +180,7 @@ if (hud.debugButton) {
   hud.debugButton.addEventListener('pointerdown', () => {
     debugMode = !debugMode
     hud.setDebugPanelVisible(debugMode)
+    hud.setDevItemActive(hud.debugButton, debugMode)
     world.setDebugUnit(null)
     // She's frozen and can't bounce/dodge while spectating (see
     // isPlayerFrozen above) — without this she'd just stand there and get
@@ -206,18 +212,18 @@ if (hud.debugButton) {
   })
 }
 
-if (hud.reloadAiButton) {
-  hud.reloadAiButton.addEventListener('pointerdown', async () => {
-    const label = hud.reloadAiButton.textContent
-    await world.reloadTrees()
+if (hud.refreshDataButton) {
+  hud.refreshDataButton.addEventListener('pointerdown', async () => {
+    const label = hud.refreshDataButton.textContent
+    await world.reloadGameData()
     // Re-render the debug panel too, in case the unit being watched (or
     // its tree's shape) changed as part of the reload.
     if (debugMode && world.debugUnit) {
       hud.renderDebugUnit(world.debugUnit, world.treeFor(world.debugUnit), world.debugTrace)
     }
-    hud.reloadAiButton.textContent = '✓ Reloaded'
+    hud.refreshDataButton.textContent = '✓ Refreshed'
     setTimeout(() => {
-      hud.reloadAiButton.textContent = label
+      hud.refreshDataButton.textContent = label
     }, 800)
   })
 }
@@ -442,10 +448,70 @@ function computeScannerMarks() {
       y: (-_scanProj.y * 0.5 + 0.5) * h,
       size,
       color: SCANNER_COLOR,
-      label: `${unit.isAce ? 'ACE ' : ''}${Math.round(pos.distanceTo(wando.mesh.position))}m`,
+      label: `${unit.aiTreeKey === 'ace' ? 'ACE ' : ''}${Math.round(pos.distanceTo(wando.mesh.position))}m`,
     })
   }
   return marks
+}
+
+const showHitMarker = () => hud.showHitMarker()
+
+// Lead indicator: the player's bolts take real time to arrive
+// (PROJECTILE.player.speed — see projectiles.js), so a moving target has to
+// be led. For the one moving enemy (hero or mob) nearest the crosshair,
+// this projects where to aim — its intercept point for a bolt fired from
+// the crosshair line right now, assuming it holds course — and hud.js draws
+// a small pip there, tethered to the target. The pip turns solid when the
+// crosshair line actually passes through the target's hit sphere at that
+// point, i.e. "fire now and it lands if they don't turn". Purely a hint:
+// nothing about the shot itself bends toward it.
+const LEAD_MAX_SCREEN_FRAC = 0.28 // only targets near the crosshair (fraction of the shorter screen side)
+const LEAD_MIN_SPEED = 0.5 // a parked/static target needs no lead
+const _leadAim = new THREE.Vector3()
+const _leadFrom = new THREE.Vector3()
+const _leadPt = new THREE.Vector3()
+const _leadCenter = new THREE.Vector3()
+const _leadTmp = new THREE.Vector3()
+const _leadProjA = new THREE.Vector3()
+const _leadProjB = new THREE.Vector3()
+function computeLeadIndicator() {
+  if (!wando.alive || crash) return null
+  const w = window.innerWidth
+  const h = window.innerHeight
+  const maxPx = Math.min(w, h) * LEAD_MAX_SCREEN_FRAC
+  camera.getWorldDirection(_leadAim)
+  // Same launch point manualAttack uses: the crosshair line at Wando's depth.
+  const depth = _leadTmp.subVectors(wando.position, camera.position).dot(_leadAim)
+  _leadFrom.copy(camera.position).addScaledVector(_leadAim, Math.max(0, depth))
+  const speed = PROJECTILE.player.speed
+  let best = null
+  for (const unit of world.allAlive()) {
+    if (unit.team !== TEAM.ENEMY || (unit.kind !== 'hero' && unit.kind !== 'mob')) continue
+    if (!unit.velocity || unit.velocity.length() < LEAD_MIN_SPEED) continue
+    hitCenterOf(unit, _leadCenter)
+    if (_leadCenter.distanceTo(_leadFrom) > wando.attackRange) continue
+    leadPoint(_leadFrom, unit, speed, _leadPt)
+    if (_leadTmp.subVectors(_leadPt, camera.position).dot(_leadAim) <= camera.near) continue
+    _leadProjB.copy(_leadPt).project(camera)
+    const lx = (_leadProjB.x * 0.5 + 0.5) * w
+    const ly = (-_leadProjB.y * 0.5 + 0.5) * h
+    const offPx = Math.hypot(lx - w / 2, ly - h / 2)
+    if (offPx > maxPx || (best && offPx >= best.offPx)) continue
+    _leadProjA.copy(_leadCenter).project(camera)
+    // Distance from the lead point to the crosshair line, vs. the target's
+    // hit radius — "would a shot fired right now connect?"
+    const along = _leadTmp.subVectors(_leadPt, _leadFrom).dot(_leadAim)
+    const lateral = _leadTmp.addScaledVector(_leadAim, -along).length()
+    best = {
+      offPx,
+      tx: (_leadProjA.x * 0.5 + 0.5) * w,
+      ty: (-_leadProjA.y * 0.5 + 0.5) * h,
+      lx,
+      ly,
+      onTarget: along > 0 && lateral <= effectiveHitRadius(unit),
+    }
+  }
+  return best
 }
 
 function animate() {
@@ -461,8 +527,9 @@ function animate() {
   wando.steer = steering.getSteer()
   firing = autoFire || keyFiring
   if (firing && wando.alive && !frozen && now >= wando.actionLockedUntil) {
-    const hit = manualAttack(wando, world, now, getAimRay())
-    if (hit) hud.showHitMarker()
+    // Bolts travel (projectiles.js), so the hit marker pops when one
+    // actually lands, not when the trigger is pulled.
+    manualAttack(wando, world, now, getAimRay(), showHitMarker)
   }
 
   if (!world.matchOver) {
@@ -593,6 +660,7 @@ function animate() {
   )
 
   hud.setScannerMarks(crash ? [] : computeScannerMarks())
+  hud.setLeadIndicator(computeLeadIndicator())
 
   updateHealthBars([...world.towers, ...world.mobs, ...world.heroes.filter((h) => !h.isPlayer)], camera)
 

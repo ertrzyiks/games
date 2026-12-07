@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { Unit } from './Unit.js'
+import { fireBotShot } from '../projectiles.js'
 import {
   HERO_ROLES,
   HERO_STATS,
@@ -19,40 +20,50 @@ import {
   LANE_HALF,
   ARENA_HALF_WIDTH,
   TURBO_SPEED_MULTIPLIER,
-  ENEMY_ACE_STATS,
   LEVEL_UP_ATTACK_PER_LEVEL,
   LEVEL_UP_DEFENSE_PER_LEVEL,
   LEVEL_UP_SPEED_PER_LEVEL,
+  MAX_LEVEL,
+  xpForLevel,
   randomHeroSpawn,
   COLLISION_BOUNCE_TURN_MS,
   SHIP_ARCHETYPES,
   BOT_HERO_MIN_SPEED,
   BOT_HERO_MIN_ATTACK_RANGE,
 } from '../config.js'
-import { createHeroMesh, createPlayerShipMesh } from '../visuals.js'
+import { createPlayerShipMesh } from '../visuals.js'
 import { attachHealthBar } from '../healthbar.js'
 
 function clamp(v, lo, hi) {
   return Math.min(hi, Math.max(lo, v))
 }
 
-// A hero — player-controlled (Wando) or bot-controlled. Heroes move freely in
-// X/Z, unlike lane-locked mobs (see .scratch/wando-gogu-arts/issues/02-heroes.md
-// and 05-ai-behavior.md). Shares the same attack/movement AI loop as mobs
-// (see ../ai.js) except for how its advance/move target is sourced.
+// A hero — player-controlled (Wando) or AI-controlled. Every hero, on
+// either team, is built the same way and runs the same stat/leveling
+// rules — there's no separate "ace" kind of unit, just a regular hero that
+// happens to be assigned a more aggressive tree (see World.js's treeFor,
+// keyed by `aiTreeKey` below, not by any flag on this class). Heroes move
+// freely in X/Z, unlike lane-locked mobs (see
+// .scratch/wando-gogu-arts/issues/02-heroes.md and 05-ai-behavior.md).
+// Shares the same attack/movement AI loop as mobs (see ../ai.js) except
+// for how its advance/move target is sourced.
 export class Hero extends Unit {
-  constructor(role, team, spawnX, spawnZ, { isPlayer = false, isAce = false } = {}) {
-    // The ace (the single enemy hero) gets its own dedicated stat block
-    // instead of a role's — it isn't meant to be one of the 5 balanced
-    // roles, just a stronger, more aggressive standalone threat.
-    const stats = isAce ? ENEMY_ACE_STATS : HERO_STATS[role]
-    // The whole enemy squadron reads as starfighters too, not just Wando -
-    // only ally bots keep the per-role silhouette set (box/sphere/cylinder/
-    // cone), which stays meaningful since the player only ever sees them as
-    // teammates, never targets.
-    const mesh = isPlayer || team === TEAM.ENEMY ? createPlayerShipMesh(team) : createHeroMesh(role, team)
+  constructor(role, team, spawnX, spawnZ, { isPlayer = false, aiTreeKey = 'hero' } = {}) {
+    const stats = HERO_STATS[role]
+    // Every hero, on either team, reads as a starfighter — one of the same
+    // 3 ship families as the player's own pick (see visuals.js's
+    // SHIP_CHOICES/createPlayerShipMesh). Ally bots used to keep a separate
+    // per-role primitive silhouette (box/sphere/cylinder/cone); that's gone.
+    const mesh = createPlayerShipMesh(team)
     mesh.position.x = spawnX
     mesh.position.z = spawnZ
+    // Without this, a hero spawns at its mesh's raw built-in lift (~1,
+    // see visuals.js's LIFT.fighter) — well below ALTITUDE_MIN, the floor
+    // flyForward otherwise always clamps to once airborne. Spawning at
+    // that floor instead means every hero (player included) starts at a
+    // normal flying altitude from the very first frame, not climbing up
+    // into it.
+    mesh.position.y = ALTITUDE_MIN
     super({
       team,
       kind: 'hero',
@@ -65,7 +76,14 @@ export class Hero extends Unit {
     })
     this.role = role
     this.isPlayer = isPlayer
-    this.isAce = isAce
+    // 'ace' vs 'hero' (the default) is purely a reward/spawn-role label —
+    // World.js's addHero reads it for the gold/xp payout on death and
+    // main.js reads it to spawn the roaming enemy hero. It no longer picks
+    // a different tree pool: every non-player hero draws from the same
+    // assignments.json 'hero' slot (see World.js's _pickTree), regardless
+    // of this value. Unused for an isPlayer hero, which World.treeFor
+    // special-cases to no tree (she's piloted).
+    this.aiTreeKey = aiTreeKey
     if (isPlayer) {
       this.attackRange = WANDO_ATTACK_RANGE
       this.attackIntervalMs = WANDO_ATTACK_INTERVAL_MS
@@ -83,8 +101,14 @@ export class Hero extends Unit {
     } else {
       // Wando already has a dedicated HP bar in the HUD.
       attachHealthBar(this, 1.6)
+      // Every AI-controlled hero levels up from kills the same way (see
+      // addXp/recomputeLeveledStats below, World.js's awardHeroXp) — no
+      // modules/shop, since there's no purchasing decision for an AI to
+      // make, just the same flat per-level growth the player gets.
+      this.xp = 0
+      this.level = 1
     }
-    if (!isPlayer && !isAce) {
+    if (!isPlayer) {
       // Bot heroes fly like the player (their own decision tree —
       // aiTrees/trees/bot-hero-default.json — flies them via flyForward
       // the same way) — see config.js's
@@ -118,7 +142,7 @@ export class Hero extends Unit {
 
     // Piloting state — only meaningful for the player's hero (Wando), but
     // harmless to carry on every hero. yaw=0 faces -Z (an ally's "forward").
-    // The ace and bot heroes are flown too, by AI steering (steer.x/y).
+    // Every non-player hero is flown too, by AI steering (steer.x/y).
     this.yaw = team === TEAM.ALLY ? 0 : Math.PI
     this.pitch = 0
     this.steer = { x: 0, y: 0 } // set every frame by input.js's steering controller
@@ -245,16 +269,30 @@ export class Hero extends Unit {
     this.maxHp = newMaxHp
   }
 
-  // The ace's mirror of recomputeStats above — same per-level growth rates
-  // (LEVEL_UP_ATTACK_PER_LEVEL/DEFENSE/SPEED) off its own base stats
-  // instead of Wando's, called from World.addAceXp on level-up. No modules
-  // (no shop for an AI to buy from) and, like the player's own level-up,
-  // no maxHp growth either — her max HP only ever grows from a module.
-  recomputeAceStats(level) {
-    const levelsGained = level - 1
-    this.damage = ENEMY_ACE_STATS.damage + levelsGained * LEVEL_UP_ATTACK_PER_LEVEL
+  // Every AI-controlled hero's mirror of recomputeStats above — same
+  // per-level growth rates (LEVEL_UP_ATTACK_PER_LEVEL/DEFENSE/SPEED) off
+  // its own role's base stats instead of Wando's, called from addXp below
+  // on level-up. No modules (no shop for an AI to buy from) and, like the
+  // player's own level-up, no maxHp growth either — max HP only ever
+  // grows from a module.
+  recomputeLeveledStats() {
+    const base = HERO_STATS[this.role]
+    const levelsGained = this.level - 1
+    this.damage = base.damage + levelsGained * LEVEL_UP_ATTACK_PER_LEVEL
     this.defense = Math.min(0.75, levelsGained * LEVEL_UP_DEFENSE_PER_LEVEL)
-    this.speed = ENEMY_ACE_STATS.speed + levelsGained * LEVEL_UP_SPEED_PER_LEVEL
+    this.speed = base.speed + levelsGained * LEVEL_UP_SPEED_PER_LEVEL
+  }
+
+  // World.js's awardHeroXp credits this on a kill/assist, generalized from
+  // what used to be ace-only progression — any non-player hero (whichever
+  // tree it runs) can level up this way.
+  addXp(amount) {
+    this.xp += amount
+    while (this.level < MAX_LEVEL && this.xp >= xpForLevel(this.level)) {
+      this.xp -= xpForLevel(this.level)
+      this.level += 1
+    }
+    this.recomputeLeveledStats()
   }
 
   canUseAbility(now) {
@@ -271,18 +309,20 @@ export class Hero extends Unit {
         this.shield += this.ability.shieldAmount
         break
       case HERO_ROLES.MARKSMAN:
-        target?.takeDamage(this.ability.damage, this)
+        // A faster, harder-hitting aimed shot — a real projectile like
+        // every other ranged attack, so it can miss (see projectiles.js).
+        if (target) fireBotShot(this, target, world, now, { damage: this.ability.damage, speedMult: 1.4 })
         break
       case HERO_ROLES.MYSTIC: {
         const nearby = world.unitsInRadius(this.position, this.ability.radius, otherTeam(this.team))
-        nearby.forEach((u) => u.takeDamage(this.ability.damage, this))
+        nearby.forEach((u) => u.takeDamage(this.ability.damage, this, now))
         break
       }
       case HERO_ROLES.SKIRMISHER:
         if (target) {
           this.mesh.position.x = target.position.x
           this.mesh.position.z = target.position.z
-          target.takeDamage(this.ability.bonusDamage, this)
+          target.takeDamage(this.ability.bonusDamage, this, now)
         }
         break
       default:
@@ -296,9 +336,9 @@ export class Hero extends Unit {
     return new THREE.Vector3(0, 0, BASE_Z[otherTeam(this.team)])
   }
 
-  die() {
-    super.die()
-    this.deadUntil = performance.now() + RESPAWN_MS
+  die(now = performance.now()) {
+    super.die(now)
+    this.deadUntil = now + RESPAWN_MS
     this.mesh.visible = false
   }
 
@@ -307,13 +347,11 @@ export class Hero extends Unit {
     this.shield = 0
     this.alive = true
     this.mesh.visible = true
-    // Both Wando and the ace re-roll a fresh spawn point every time (see
-    // config.js's randomHeroSpawn) instead of returning to the same fixed
-    // spot — same rule for both sides, not a player-only perk.
-    if (this.isPlayer || this.isAce) {
-      const spot = randomHeroSpawn(this.team)
-      this.spawnPoint.set(spot.x, this.spawnPoint.y, spot.z)
-    }
+    // Every hero re-rolls a fresh spawn point every time (see config.js's
+    // randomHeroSpawn) instead of returning to the same fixed spot — same
+    // rule for the player and every AI hero alike, no exceptions.
+    const spot = randomHeroSpawn(this.team)
+    this.spawnPoint.set(spot.x, this.spawnPoint.y, spot.z)
     this.mesh.position.set(this.spawnPoint.x, this.spawnPoint.y, this.spawnPoint.z)
     this.yaw = this.team === TEAM.ALLY ? 0 : Math.PI
     this.pitch = 0

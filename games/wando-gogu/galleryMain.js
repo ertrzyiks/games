@@ -5,23 +5,38 @@ import { triangleCount } from './src/models/common.js'
 import * as armor from './src/models/armor.js'
 import * as sleek from './src/models/sleek.js'
 import * as drone from './src/models/drone.js'
+import * as wedge from './src/models/wedge.js'
+import * as spidr from './src/models/spidr.js'
+import * as brute from './src/models/brute.js'
 
 // Dev-only preview page for unit model families (see src/models/). Not
 // part of the game build — like editor.html, it's only served by the dev
-// server. The family visuals.js's THEME points at (mobs, towers, bases and
-// the enemy ace) is tagged IN GAME; every family's fighter is also one of
-// the player's ship choices at the start of a match.
+// server. Which family is "in game" for each unit type is data now (see
+// src/modelAssignments.json via visuals.js's familyFor), not a hardcoded
+// constant — fetched below and editable right from this page: click a
+// card's "Use this" to make it the effective family for that row's unit
+// type. Every family's fighter is also one of the player's own ship
+// choices at the start of a match, independent of whichever is effective
+// here (that's a per-match player choice, not an assignment).
+const FAMILIES = [armor, sleek, drone, wedge, spidr, brute]
+let modelAssignments = {}
 
-// Keep in sync with visuals.js's THEME.
-const IN_GAME = armor
-const FAMILIES = [armor, sleek, drone]
-
-const UNIT_TYPES = [
+const ALL_UNIT_TYPES = [
   { key: 'mob', label: 'Mob', note: 'lane unit, waves of 10' },
   { key: 'fighter', label: 'Fighter', note: 'player + enemy ace' },
   { key: 'tower', label: 'Tower', note: '2 per side' },
   { key: 'base', label: 'Base', note: '1 per side' },
 ]
+// ?embed=1&type=<key> (editor.html's unit-profile Model section, in an
+// iframe — see editorMain.js's renderUnitProfileModel) renders only that
+// one row, with the page's own chrome stripped by gallery.html's
+// body.embed CSS; plain gallery.html (or ?type= without embed, used by
+// nothing currently but kept working) still renders every row.
+const params = new URLSearchParams(location.search)
+const isEmbed = params.get('embed') === '1'
+const embedType = params.get('type')
+if (isEmbed) document.body.classList.add('embed')
+const UNIT_TYPES = isEmbed && embedType ? ALL_UNIT_TYPES.filter((t) => t.key === embedType) : ALL_UNIT_TYPES
 
 // --- renderer: one canvas, painted per card via scissor --------------------
 const canvas = document.getElementById('gl')
@@ -70,6 +85,7 @@ for (const f of FAMILIES) {
 const rowsEl = document.getElementById('rows')
 for (const type of UNIT_TYPES) {
   const section = document.createElement('section')
+  section.dataset.type = type.key // scroll target for ?type= (see jumpToType below)
   const h2 = document.createElement('h2')
   h2.textContent = `${type.label} `
   const small = document.createElement('small')
@@ -80,17 +96,79 @@ for (const type of UNIT_TYPES) {
   row.className = 'row'
   for (const f of FAMILIES) {
     const card = document.createElement('div')
-    card.className = 'card' + (f === IN_GAME ? ' in-game' : '')
+    card.className = 'card'
     card.dataset.family = f.id
     card.dataset.type = type.key
-    card.innerHTML = '<div class="title"><span></span><span class="tag"></span></div><div class="view"></div><div class="meta"></div>'
+    card.innerHTML =
+      '<div class="title"><span></span><span class="tag"></span></div>' +
+      '<div class="actions"><button class="use-btn">Use this</button><button class="iterate-btn">✎ New iteration</button></div>' +
+      '<div class="view"></div><div class="meta"></div>'
     card.querySelector('.title span').textContent = f.name
-    card.querySelector('.tag').textContent = f === IN_GAME ? 'IN GAME' : type.key === 'fighter' ? 'SHIP CHOICE' : 'PROTOTYPE'
+    card.querySelector('.use-btn').addEventListener('click', () => setEffective(type.key, f.id))
+    card.querySelector('.iterate-btn').addEventListener('click', () => openIteratePrompt(f, type))
     row.appendChild(card)
   }
   section.appendChild(row)
   rowsEl.appendChild(section)
 }
+
+// Updates every card's "IN GAME"/"SHIP CHOICE"/"PROTOTYPE" tag and "Use
+// this" button purely from `modelAssignments` — a cheap DOM-only pass, no
+// need to touch the WebGL models (see buildModels) just because which one
+// is effective changed.
+function refreshCardTags() {
+  for (const type of UNIT_TYPES) {
+    for (const f of FAMILIES) {
+      const card = document.querySelector(`.card[data-family="${f.id}"][data-type="${type.key}"]`)
+      if (!card) continue
+      const isEffective = modelAssignments[type.key] === f.id
+      card.classList.toggle('in-game', isEffective)
+      card.querySelector('.tag').textContent = isEffective ? 'IN GAME' : type.key === 'fighter' ? 'SHIP CHOICE' : 'PROTOTYPE'
+      card.querySelector('.use-btn').style.display = isEffective ? 'none' : ''
+    }
+  }
+}
+
+async function setEffective(typeKey, familyId) {
+  modelAssignments[typeKey] = familyId
+  refreshCardTags()
+  await fetch('/api/model-assignments', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(modelAssignments),
+  })
+}
+
+// Jumps to one section when opened as gallery.html?type=mob (editor.html's
+// per-unit-type Model section links here instead of duplicating this
+// page's own live-preview rendering).
+// Also scrolls to the section for a plain gallery.html?type=mob link
+// (not embedded) -- harmless no-op in embed mode, since that's already
+// the only section rendered.
+function jumpToType() {
+  if (!embedType) return
+  document.querySelector(`section[data-type="${embedType}"]`)?.scrollIntoView()
+}
+
+// --- "New iteration" prompt (hands off to an actual Claude session rather
+// than attempting a from-scratch in-browser model editor) -----------------
+const iterateOverlay = document.getElementById('iterate-overlay')
+const iterateTextarea = document.getElementById('iterate-textarea')
+const iterateCopyBtn = document.getElementById('iterate-copy-btn')
+const iterateCloseBtn = document.getElementById('iterate-close-btn')
+
+function openIteratePrompt(family, type) {
+  iterateTextarea.value = `Create a new model family for Wando & Gogu's src/models/ (see src/models/${family.id}.js for the shape to match: exports id/name/blurb plus mob(team)/fighter(team)/tower(team)/base(team), built with the shared helpers in src/models/common.js). Base it on "${family.name}" (${family.blurb}) but for the ${type.label} silhouette specifically: [describe what should change — style, materials, silhouette]. Give the new family its own id/name/blurb, add it to gallery.html/galleryMain.js's FAMILIES list and src/visuals.js's FAMILIES_BY_ID, then open gallery.html to compare it before making it effective for any unit type.`
+  iterateOverlay.classList.add('open')
+  iterateTextarea.focus()
+  iterateTextarea.select()
+}
+iterateCopyBtn.addEventListener('click', async () => {
+  await navigator.clipboard.writeText(iterateTextarea.value)
+  iterateCopyBtn.textContent = 'Copied ✓'
+  setTimeout(() => (iterateCopyBtn.textContent = 'Copy'), 1200)
+})
+iterateCloseBtn.addEventListener('click', () => iterateOverlay.classList.remove('open'))
 
 function buildModels() {
   for (const c of cards) scene.remove(c.model)
@@ -218,3 +296,11 @@ function frame() {
 
 buildModels()
 requestAnimationFrame(frame)
+
+fetch('/api/model-assignments')
+  .then((r) => r.json())
+  .then((data) => {
+    modelAssignments = data
+    refreshCardTags()
+    jumpToType()
+  })

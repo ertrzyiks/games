@@ -1,0 +1,117 @@
+[
+  {
+    "id": "3ccf6360-47d5-4449-baa8-52a92a878c62",
+    "timestamp": "2026-12-06T10:44:55.180Z",
+    "profileId": "hero-defensive",
+    "unitType": "hero",
+    "category": "defensive",
+    "matches": 4,
+    "config": {
+      "singleLane": true,
+      "towerHp": 300,
+      "baseHp": 600,
+      "maxDurationMs": 60000
+    },
+    "fitness": 1,
+    "summary": {
+      "wins": 0,
+      "losses": 0,
+      "draws": 4,
+      "avgTowersStanding": 1,
+      "avgKills": 40,
+      "avgTowersLost": 0
+    }
+  },
+  {
+    "id": "daac88a8-35f1-4930-bdb6-aff0f1c1c1ef",
+    "timestamp": "2026-12-06T10:46:19.002Z",
+    "profileId": "hero-objective",
+    "unitType": "hero",
+    "category": "objective",
+    "matches": 2,
+    "config": {
+      "singleLane": true,
+      "towerHp": 200,
+      "baseHp": 300,
+      "maxDurationMs": 30000
+    },
+    "fitness": 0,
+    "summary": {
+      "wins": 0,
+      "losses": 0,
+      "draws": 2,
+      "avgTowersStanding": 1,
+      "avgKills": 5,
+      "avgTowersLost": 0
+    }
+  },
+  {
+    "id": "931091f4-eb6e-41b1-8ba3-dd7920257a28",
+    "timestamp": "2026-12-06T10:46:30.971Z",
+    "profileId": "hero-defensive",
+    "unitType": "hero",
+    "category": "defensive",
+    "matches": 2,
+    "config": {
+      "singleLane": true,
+      "towerHp": 200,
+      "baseHp": 300,
+      "maxDurationMs": 30000
+    },
+    "fitness": 1,
+    "summary": {
+      "wins": 0,
+      "losses": 0,
+      "draws": 2,
+      "avgTowersStanding": 1,
+      "avgKills": 2.5,
+      "avgTowersLost": 0
+    }
+  },
+  {
+    "id": "0a376551-41cf-4b4e-8b7e-1ed1a3c808f3",
+    "timestamp": "2026-12-07T08:45:28.830Z",
+    "profileId": "mob-defensive",
+    "unitType": "mob",
+    "category": "defensive",
+    "matches": 1,
+    "config": {
+      "singleLane": true,
+      "towerHp": null,
+      "baseHp": null,
+      "maxDurationMs": 300000
+    },
+    "fitness": 0,
+    "summary": {
+      "wins": 0,
+      "losses": 0,
+      "draws": 1,
+      "avgTowersStanding": 0,
+      "avgKills": 303,
+      "avgTowersLost": 1
+    }
+  },
+  {
+    "id": "5b0988de-c886-4078-97b7-19e1a65841a5",
+    "timestamp": "2026-12-07T08:50:08.410Z",
+    "profileId": "hero-objective",
+    "unitType": "hero",
+    "category": "objective",
+    "matches": 1,
+    "config": {
+      "singleLane": true,
+      "towerHp": null,
+      "baseHp": null,
+      "maxDurationMs": 300000
+    },
+    "fitness": 0,
+    "summary": {
+      "wins": 0,
+      "losses": 0,
+      "draws": 1,
+      "avgTowersStanding": 1,
+      "avgKills": 439,
+      "avgTowersLost": 0
+    }
+  }
+]

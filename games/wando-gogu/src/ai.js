@@ -1,11 +1,12 @@
 import * as THREE from 'three'
 import {
-  FIRE_RAY_TOLERANCE,
-  FIRE_RAY_SPREAD,
+  PROJECTILE,
   ROCKET_COOLDOWN_MS,
   ROCKET_DAMAGE,
   ROCKET_RADIUS,
-  ROCKET_EXTRA_TOLERANCE,
+  ROCKET_SPEED,
+  ROCKET_PROXIMITY,
+  WANDO_GUN_CONVERGENCE,
   TURBO_DURATION_MS,
   TURBO_COOLDOWN_MS,
   SHIELD_DURATION_MS,
@@ -18,6 +19,7 @@ import {
   PITCH_LIMIT,
   otherTeam,
 } from './config.js'
+import { unitAttack, botAimDirection, muzzleOf } from './projectiles.js'
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0)
 
@@ -61,124 +63,102 @@ export function steerToward(unit, targetPos, gain = 2.5) {
 export function attackOnlyStep(unit, world, now) {
   if (!unit.alive) return
   const nearestEnemy = world.nearestEnemyInRadius(unit, unit.attackRange)
-  if (nearestEnemy && unit.canAttack(now)) {
-    unit.attack(nearestEnemy, now)
-    world.effects.triggerAttackEffect(unit, nearestEnemy)
-  }
+  if (nearestEnemy && unit.canAttack(now)) unitAttack(unit, nearestEnemy, world, now)
 }
 
-// Manual fire for the player's hero — called from main.js's fire button, a
-// fixed forward-firing gun like a WWII fighter's: no auto-aim, no bending
-// toward a *target*. But it IS cheated to match the crosshair exactly:
-// `aimRay` (origin/direction straight from the camera, computed in main.js)
-// is what's actually raycast, not Wando's own nose/forward vector. A
-// third-person camera sits above her, so a shot along her true forward
-// vector only ever reads as "landing below the crosshair" at any finite
-// range (parallel lines offset by the camera's height never truly
-// converge) — see .scratch/wando-gogu-arts/issues/06-controls-camera.md for
-// the two correction attempts before this one. Firing from the camera's own
-// ray makes the two identical by construction. Falls back to her own
-// forward vector if no aimRay is given.
-//
-// Fires as a twin parallel stream (two independent hit-checks, offset left
-// and right of the aim ray by WANDO_STREAM_OFFSET), not a single shot — each
-// stream can land its own hit, so a target that's hit by both takes double
-// damage. Damage is deferred to the moment each bolt actually reaches its
-// endpoint (effects.js's onImpact, same pattern fireRocket already used) —
-// not applied instantly at the moment of firing, so a shot is simulated to
-// travel rather than being a true hitscan. Returns whichever target *will
-// be* hit (if any) for the caller's immediate hit-marker feedback, which
-// stays instant even though the damage itself lands a beat later — or null
-// on a total miss/cooldown.
-export function manualAttack(unit, world, now, aimRay) {
-  if (!unit.alive || !unit.canAttack(now)) return null
+// Where the player's shots actually fly from: the point on the camera's
+// aim ray (the crosshair line) level with Wando's own depth. The chase
+// camera sits behind and above her looking parallel to her heading, so the
+// crosshair line runs CHASE_HEIGHT above her nose and never converges with
+// it — firing along it is what makes "on the crosshair" mean "on the bolt's
+// path" (see .scratch/wando-gogu-arts/issues/06-controls-camera.md for the
+// history). Bolts are still *drawn* leaving her wingtips; effects.js eases
+// that visual offset onto the true path over the first moments of flight.
+// Falls back to her own nose/forward vector with no aimRay.
+function playerFireLine(unit, aimRay) {
+  if (!aimRay) return { origin: unit.position.clone(), forward: unit.getForwardVector() }
+  const forward = aimRay.direction.clone().normalize()
+  const depth = unit.position.clone().sub(aimRay.origin).dot(forward)
+  return { origin: aimRay.origin.clone().addScaledVector(forward, Math.max(0, depth)), forward }
+}
+
+// Manual fire for the player's hero — called from main.js's fire button
+// (or auto-fire), a fixed forward-firing gun: no auto-aim, no bending
+// toward a target. Each trigger pull launches a twin stream of real
+// projectiles (projectiles.js) from left/right of the crosshair line,
+// angled to converge on it at WANDO_GUN_CONVERGENCE — like wing-mounted
+// guns, a target dead on the crosshair at that range takes both, nearer or
+// further it's offset a little either side. Bolts travel at
+// PROJECTILE.player.speed and only hit what their path actually reaches,
+// so a moving target has to be led (main.js draws a lead indicator).
+// `onHit(target)` fires when (if) each bolt lands, for the hit marker.
+// Returns true if it fired (false on cooldown / dead).
+export function manualAttack(unit, world, now, aimRay, onHit) {
+  if (!unit.alive || !unit.canAttack(now)) return false
   unit.lastAttackAt = now
 
-  const baseOrigin = aimRay ? aimRay.origin : unit.position
-  const forward = aimRay ? aimRay.direction : unit.getForwardVector()
+  const { origin, forward } = playerFireLine(unit, aimRay)
   const right = new THREE.Vector3().crossVectors(forward, WORLD_UP).normalize()
-  const damage = unit.damage
-
-  let hitTarget = null
+  const convergePoint = origin.clone().addScaledVector(forward, WANDO_GUN_CONVERGENCE)
+  const spec = PROJECTILE.player
   for (const side of [-1, 1]) {
-    const streamOrigin = baseOrigin.clone().addScaledVector(right, side * WANDO_STREAM_OFFSET)
-    const streamRay = { origin: streamOrigin, direction: forward }
-    const hit = findForwardTarget(unit, world, 0, streamRay)
-    const shotDistance = hit ? hit.forwardDist : unit.attackRange
-    const endpoint = streamOrigin.clone().addScaledVector(forward, shotDistance)
-    // Visual origin stays anchored to Wando's own ship (offset the same way,
-    // just relative to her position instead of the camera's) so the twin
-    // streams visibly come from her, not from the camera overhead.
-    const visualOrigin = unit.position.clone().addScaledVector(right, side * WANDO_STREAM_OFFSET)
-    world.effects.triggerStraightShot(
-      unit,
-      endpoint,
-      visualOrigin,
-      hit ? () => hit.target.takeDamage(damage, unit) : undefined
-    )
-    if (hit) hitTarget = hit.target
+    const streamOrigin = origin.clone().addScaledVector(right, side * WANDO_STREAM_OFFSET)
+    world.projectiles.fire({
+      owner: unit,
+      origin: streamOrigin,
+      direction: convergePoint.clone().sub(streamOrigin).normalize(),
+      speed: spec.speed,
+      radius: spec.radius,
+      maxRange: unit.attackRange,
+      damage: unit.damage,
+      onHit,
+      visualOrigin: unit.position.clone().addScaledVector(right, side * WANDO_STREAM_OFFSET),
+    })
   }
-  return hitTarget
-}
-
-// Hit detection only (never changes the shot's direction): the nearest
-// enemy within tolerance of the exact forward line, out to attackRange.
-// Tolerance widens with distance (FIRE_RAY_TOLERANCE near, +FIRE_RAY_SPREAD
-// per unit of range) — a flat tolerance made long-range hits require
-// near-pixel-perfect alignment, which read as "shots do nothing far away."
-// Also widens per-target by `other.hitRadius` (Unit.js's bounding-sphere
-// radius of the target's own mesh) — without it, the flat tolerance alone
-// was tighter than a big target's actual visible width (a tower/base is far
-// wider than FIRE_RAY_TOLERANCE), so a bolt that visibly flew straight
-// through the model still rolled a miss because its line only grazed the
-// target's center within a tolerance sized for a small hero/mob. Letting
-// each target's own size count is also what makes long-range fire against a
-// normal-sized ship actually land again, not just big structures.
-// `extraTolerance` lets a bigger projectile (the rocket) be more forgiving
-// than the gun without duplicating this whole scan. `aimRay` (see
-// manualAttack) overrides the ray's origin/direction — bots never pass one,
-// only the player's cheated-to-the-crosshair shots do.
-// Returns { target, forwardDist } or null.
-function findForwardTarget(unit, world, extraTolerance = 0, aimRay) {
-  const origin = aimRay ? aimRay.origin : unit.position
-  const forward = aimRay ? aimRay.direction : unit.getForwardVector()
-  let best = null
-  let bestForwardDist = unit.attackRange
-  for (const other of world.allAlive()) {
-    if (other.team === unit.team || other === unit) continue
-    const toOther = other.position.clone().sub(origin)
-    const forwardDist = toOther.dot(forward) // how far along the ray
-    if (forwardDist <= 0 || forwardDist > bestForwardDist) continue
-    const lateralDist = toOther.addScaledVector(forward, -forwardDist).length() // perpendicular offset
-    const tolerance = FIRE_RAY_TOLERANCE + forwardDist * FIRE_RAY_SPREAD + extraTolerance + other.hitRadius
-    if (lateralDist > tolerance) continue
-    best = { target: other, forwardDist }
-    bestForwardDist = forwardDist
-  }
-  return best
+  return true
 }
 
 // Wando's rocket — a special action, distinct from manual fire and Guard
-// Up. Fires along the camera's aim ray (see manualAttack's comment on
-// `aimRay`) as one bigger, slower, more forgiving-to-aim projectile.
-// Explodes in a radius wherever it lands — on a direct hit's position, or
-// at max range if nothing was hit. Returns true if it actually fired (false
-// if on cooldown).
-export function fireRocket(unit, world, now, aimRay, cooldownMs = ROCKET_COOLDOWN_MS) {
+// Up — and also the bots' Fire Rocket block. One bigger, slower projectile
+// (ROCKET_SPEED) with a proximity fuse (ROCKET_PROXIMITY): it detonates
+// where its path first passes near an enemy, or at max range / the ground,
+// and damages everything within ROCKET_RADIUS. The player fires it along
+// the crosshair line (`aimRay`, like the gun); a bot passes `target` and
+// aims it with the same imperfect lead as its gun (projectiles.js's
+// botAimDirection) — and won't waste the cooldown on a target beyond the
+// rocket's reach. Returns true if it actually fired.
+export function fireRocket(unit, world, now, aimRay, cooldownMs = ROCKET_COOLDOWN_MS, target = null) {
   if (!unit.alive || now - unit.lastRocketAt < cooldownMs) return false
-  unit.lastRocketAt = now
-
-  const origin = aimRay ? aimRay.origin : unit.position
-  const forward = aimRay ? aimRay.direction : unit.getForwardVector()
-  const hit = findForwardTarget(unit, world, ROCKET_EXTRA_TOLERANCE, aimRay)
-  const travelDistance = hit ? hit.forwardDist : unit.attackRange
-  const impactPoint = origin.clone().addScaledVector(forward, travelDistance)
   const enemyTeam = otherTeam(unit.team)
-
-  world.effects.fireRocket(unit, impactPoint, () => {
-    world.unitsInRadius(impactPoint, ROCKET_RADIUS, enemyTeam).forEach((target) => {
-      target.takeDamage(ROCKET_DAMAGE, unit)
-    })
+  let origin
+  let direction
+  let maxRange
+  if (target && !aimRay) {
+    maxRange = Math.max(unit.attackRange * 2, 20)
+    if (unit.distanceTo(target) > maxRange * 0.9) return false
+    origin = muzzleOf(unit)
+    direction = botAimDirection(unit, origin, target, ROCKET_SPEED)
+  } else {
+    const line = playerFireLine(unit, aimRay)
+    origin = line.origin
+    direction = line.forward
+    maxRange = unit.attackRange
+  }
+  unit.lastRocketAt = now
+  world.projectiles.fire({
+    owner: unit,
+    kind: 'rocket',
+    origin,
+    direction,
+    speed: ROCKET_SPEED,
+    radius: ROCKET_PROXIMITY,
+    maxRange,
+    damage: 0, // all of it comes from the blast below, direct hit or not
+    visualOrigin: aimRay ? unit.position.clone() : undefined,
+    onImpact: (point, _hit, impactAt) => {
+      world.effects?.spawnExplosion?.(point)
+      world.unitsInRadius(point, ROCKET_RADIUS, enemyTeam).forEach((u) => u.takeDamage(ROCKET_DAMAGE, unit, impactAt))
+    },
   })
   return true
 }

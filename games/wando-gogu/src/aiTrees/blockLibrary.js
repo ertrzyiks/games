@@ -18,6 +18,7 @@
 // exists; CONDITIONS/ACTIONS just supply the implementation per id.
 import * as THREE from 'three'
 import { fireRocket, activateTurbo, steerToward } from '../ai.js'
+import { unitAttack } from '../projectiles.js'
 
 export const STATUS = { SUCCESS: 'success', FAILURE: 'failure' }
 const bool = (ok) => (ok ? STATUS.SUCCESS : STATUS.FAILURE)
@@ -210,8 +211,7 @@ export const ACTIONS = {
           const firedAt = unit.attackTarget
           if (aimMs > 0) world.effects.cancelAimLine(unit)
           unit.attackTarget = null
-          unit.attack(firedAt, now)
-          world.effects.triggerAttackEffect(unit, firedAt)
+          unitAttack(unit, firedAt, world, now)
         }
         return STATUS.SUCCESS
       }
@@ -233,8 +233,7 @@ export const ACTIONS = {
         // Instant — resolve the whole cycle this same tick instead of
         // waiting one extra tick just to notice aimMs has already elapsed.
         unit.attackTarget = null
-        unit.attack(candidate, now)
-        world.effects.triggerAttackEffect(unit, candidate)
+        unitAttack(unit, candidate, world, now)
       }
     }
     return STATUS.SUCCESS
@@ -242,7 +241,7 @@ export const ACTIONS = {
   'fire-rocket': (ctx, p) => {
     const t = ctx.unit.currentTarget
     if (!t || !t.alive) return STATUS.FAILURE
-    return bool(fireRocket(ctx.unit, ctx.world, ctx.now, undefined, p.cooldownMs))
+    return bool(fireRocket(ctx.unit, ctx.world, ctx.now, undefined, p.cooldownMs, t))
   },
   'activate-turbo': (ctx, p) => bool(activateTurbo(ctx.unit, ctx.now, p.cooldownMs)),
   // Every hero's own role ability (Guard Up / Fortify / Piercing Shot /
@@ -263,7 +262,7 @@ export const ACTIONS = {
   // whichever unit types a tree actually includes it for.
   'collision-death': (ctx, p) => {
     const collided = ctx.world.nearestEnemyInRadius(ctx.unit, p.radius ?? 2.2)
-    if (collided) ctx.unit.takeDamage(ctx.unit.hp, collided)
+    if (collided) ctx.unit.takeDamage(ctx.unit.hp, collided, ctx.now)
     return STATUS.SUCCESS
   },
 }
@@ -394,7 +393,7 @@ export const BLOCK_CATALOG = [
     id: 'fire-rocket',
     kind: 'action',
     label: 'Fire Rocket',
-    description: 'Fires a rocket toward the current target on the given cooldown (independent of Attack’s own cooldown). Fails if there’s no current target or the rocket is still cooling down.',
+    description: 'Fires a rocket at the current target (aimed with the same imperfect lead as this unit’s gun, so it can miss) on the given cooldown (independent of Attack’s own cooldown). Fails if there’s no current target, it’s beyond the rocket’s reach, or the rocket is still cooling down.',
     params: [{ key: 'cooldownMs', type: 'number', default: 6000 }],
   },
   {

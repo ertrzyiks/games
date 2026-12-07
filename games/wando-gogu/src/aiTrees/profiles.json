@@ -1,0 +1,50 @@
+[
+  {
+    "id": "mob-defensive",
+    "unitType": "mob",
+    "category": "defensive",
+    "treeId": "mob-defensive",
+    "name": "Mob — Defensive",
+    "description": "Stays home: peels back to defend an own tower under attack, farms whatever mobs are actually nearby, bonus-kills a hero only if one wanders close. Scored on how many own towers survive."
+  },
+  {
+    "id": "mob-offensive",
+    "unitType": "mob",
+    "category": "offensive",
+    "treeId": "mob-offensive",
+    "name": "Mob — Offensive",
+    "description": "Hunts aggressively: chases heroes first (biggest kill value), then mobs, and always finishes off the weakest target in range. Scored on total kills."
+  },
+  {
+    "id": "mob-objective",
+    "unitType": "mob",
+    "category": "objective",
+    "treeId": "mob-objective",
+    "name": "Mob — Objective",
+    "description": "Beelines for the enemy's towers then base, fighting only what's actually blocking the path. The only profile shaped to actually win a match. Scored on win rate."
+  },
+  {
+    "id": "hero-defensive",
+    "unitType": "hero",
+    "category": "defensive",
+    "treeId": "hero-defensive",
+    "name": "Hero — Defensive",
+    "description": "Stays home: peels back to defend an own tower under attack, farms whatever mobs are actually nearby, bonus-kills a hero only if one wanders close. Scored on how many own towers survive."
+  },
+  {
+    "id": "hero-offensive",
+    "unitType": "hero",
+    "category": "offensive",
+    "treeId": "hero-offensive",
+    "name": "Hero — Offensive",
+    "description": "Hunts aggressively: chases heroes first (biggest kill value), then mobs, and always finishes off the weakest target in range. Scored on total kills."
+  },
+  {
+    "id": "hero-objective",
+    "unitType": "hero",
+    "category": "objective",
+    "treeId": "hero-objective",
+    "name": "Hero — Objective",
+    "description": "Beelines for the enemy's towers then base, fighting only what's actually blocking the path. The only profile shaped to actually win a match. Scored on win rate."
+  }
+]

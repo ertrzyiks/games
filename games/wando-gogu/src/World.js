@@ -1,9 +1,10 @@
 import { aiStep, attackOnlyStep } from './ai.js'
 import { Mob, randomLaneX } from './entities/Mob.js'
 import { createEffectsSystem } from './effects.js'
-import { createRubbleMesh } from './visuals.js'
+import { createProjectileSystem } from './projectiles.js'
+import { createRubbleMesh, createMobMesh, createTowerMesh, createBaseMesh, createPlayerShipMesh, reloadModelAssignments } from './visuals.js'
 import { runTree } from './aiTrees/interpreter.js'
-import { getTreeForUnitType } from './aiTrees/registry.js'
+import { getTreesForUnitType } from './aiTrees/registry.js'
 import { terrainHeightAt } from './terrain.js'
 import {
   TEAM,
@@ -52,6 +53,9 @@ export class World {
     }
     this._pendingSpawns = []
     this.effects = createEffectsSystem(scene)
+    // Gameplay projectiles (hit detection lives here, not in effects —
+    // effects only draws them). See projectiles.js.
+    this.projectiles = createProjectileSystem(this)
     this.gold = 0 // see GOLD_FOR_*; spent in the shop (see buyModule)
     this.xp = 0
     this.level = 1
@@ -59,12 +63,6 @@ export class World {
     // attack's current tier — 0 = locked/unusable, up to ABILITY_MAX_TIER.
     this.abilityPoints = 0
     this.abilityTiers = Object.fromEntries(ABILITY_IDS.map((id) => [id, 0]))
-    // The ace's own XP/level track — same progression curve (xpForLevel)
-    // and per-level stat growth as the player's, just no gold/shop (an AI
-    // has no purchasing decision to make, so modules stay player-only).
-    // See awardAceXp/addAceXp/_recomputeAceStats below.
-    this.aceXp = 0
-    this.aceLevel = 1
     // 3 specialized slots (exactly one cannon/armor/engine at a time) + 3
     // generic utility slots — see config.js's MODULE_CATALOG/MODULE_SLOT.
     this.equippedModules = { cannon: null, armor: null, engine: null, utility: [null, null, null] }
@@ -81,13 +79,21 @@ export class World {
     this.eventLogVersion = 0
     this._nextLogId = 1
     // Decision trees for mob/tower/hero behavior — see aiTrees/registry.js.
-    // Looked up once (not per-tick): editor.html edits the committed JSON
-    // files directly, so picking up a change means reloading the page,
-    // same as any other source edit.
-    this._mobTree = getTreeForUnitType('mob')
-    this._towerTree = getTreeForUnitType('tower')
-    this._aceTree = getTreeForUnitType('ace')
-    this._botHeroTree = getTreeForUnitType('hero')
+    // Each slot can have more than one tree enabled at once (editor.html's
+    // unit-profile page); which one an individual unit actually runs is
+    // picked at random, once, when that unit is created — see _pickTree,
+    // addHero/addTower/_spawnMob, and treeFor. Resolved once here (not
+    // per-tick): editor.html edits the committed JSON files directly, so
+    // picking up a change means reloading the page, same as any other
+    // source edit (or the dev-only "Refresh Game Data" button — see reloadTrees).
+    // Every hero — roaming 'ace' or lane-patrol 'hero' (see Hero.js's
+    // aiTreeKey) — draws from this one 'hero' pool; aiTreeKey is just a
+    // reward/spawn-role label now, not a separate tree slot.
+    this._enabledTreesByKey = {
+      mob: getTreesForUnitType('mob'),
+      tower: getTreesForUnitType('tower'),
+      hero: getTreesForUnitType('hero'),
+    }
     // Dev-only in-game AI debug mode (main.js) — the single tree-driven
     // unit (a mob/tower/hero, never the player) currently being observed,
     // and the node id -> status trace its tree produced on the most recent
@@ -113,54 +119,119 @@ export class World {
     return this.debugTrace
   }
 
-  // Dev-only "Reload AI" button (main.js) — re-fetches the tree files from
+  // Dev-only "Refresh Game Data" button (main.js) — re-fetches the tree files from
   // editor.html's dev-server API (vite.config.js) and swaps them in, live,
   // without a page reload. Needed because that API's writes are
   // deliberately excluded from Vite's watcher (see vite.config.js), so the
-  // static imports in aiTrees/registry.js this._mobTree etc. came from at
-  // construction never update on their own — this is the manual escape
-  // hatch for whoever's at the keyboard to pull in a tree they just saved
-  // from the editor without losing the running match.
+  // static imports in aiTrees/registry.js this._enabledTreesByKey came
+  // from at construction never update on their own — this is the manual
+  // escape hatch for whoever's at the keyboard to pull in a tree they just
+  // saved from the editor without losing the running match. Re-picks
+  // every already-alive unit's own .aiTree too (see _pickTree), not just
+  // future spawns — reasonable for a manual dev action even though it can
+  // reshuffle who's running what mid-match.
   async reloadTrees() {
     const assignments = await fetch('/api/ai-assignments').then((r) => r.json())
-    const [mob, tower, ace, hero] = await Promise.all(
-      ['mob', 'tower', 'ace', 'hero'].map((kind) => fetch(`/api/ai-trees/${assignments[kind]}`).then((r) => r.json()))
+    const entries = await Promise.all(
+      ['mob', 'tower', 'hero'].map(async (key) => [
+        key,
+        (await Promise.all(assignments[key].map((id) => fetch(`/api/ai-trees/${id}`).then((r) => r.json())))).map((t) => t.root),
+      ])
     )
-    this._mobTree = mob.root
-    this._towerTree = tower.root
-    this._aceTree = ace.root
-    this._botHeroTree = hero.root
+    this._enabledTreesByKey = Object.fromEntries(entries)
+    for (const mob of this.mobs) mob.aiTree = this._pickTree('mob')
+    for (const tower of this.towers) tower.aiTree = this._pickTree('tower')
+    for (const hero of this.heroes) if (!hero.isPlayer) hero.aiTree = this._pickTree('hero')
   }
 
-  // Which static tree (see aiTrees/registry.js) a given unit runs — used by
-  // update() to pick the right tree per unit. The player's own hero has no
-  // tree at all — she's piloted (see update()'s isPlayer branch below).
+  // Dev-only "Refresh Game Data" button's model half (main.js) — same idea
+  // as reloadTrees above, for src/modelAssignments.json instead of AI
+  // trees. Pulls the fresh assignment in (see visuals.js's
+  // reloadModelAssignments) so every *future* mesh (a new mob wave, a
+  // fresh match) picks it up, then rebuilds every mesh already on screen
+  // that's actually driven by it — mobs/towers/the base always are; every
+  // non-player hero on either team is too (createPlayerShipMesh defaults to
+  // the 'fighter' assignment there); only the player's own already-picked
+  // ship is unaffected.
+  async reloadModels() {
+    const fresh = await fetch('/api/model-assignments').then((r) => r.json())
+    reloadModelAssignments(fresh)
+    for (const mob of this.mobs) this._swapMesh(mob, () => createMobMesh(mob.team))
+    for (const tower of this.towers) this._swapMesh(tower, () => createTowerMesh(tower.team))
+    for (const stronghold of Object.values(this.strongholds)) this._swapMesh(stronghold, () => createBaseMesh(stronghold.team))
+    for (const hero of this.heroes) {
+      if (!hero.isPlayer) this._swapMesh(hero, () => createPlayerShipMesh(hero.team))
+    }
+  }
+
+  // Replaces `unit.mesh` in place — same position/rotation, the old root
+  // geometry/material disposed (same pattern as _cleanupDeadMobs; a unit's
+  // shared child "parts" meshes are never disposed per-unit, by design —
+  // see models/common.js's bakeUnit). Used by reloadModels only. The health
+  // bar (attachHealthBar) is parented under the mesh it was attached to, so
+  // without re-homing it here it'd get removed along with the old mesh and
+  // go on updating off-screen, invisibly, forever.
+  _swapMesh(unit, buildMesh) {
+    const old = unit.mesh
+    const next = buildMesh()
+    next.position.copy(old.position)
+    next.rotation.copy(old.rotation)
+    if (unit.healthBar) next.add(unit.healthBar.pivot)
+    this.scene.remove(old)
+    old.geometry.dispose()
+    old.material.dispose()
+    this.scene.add(next)
+    unit.mesh = next
+  }
+
+  // Both halves of "Refresh Game Data" together (main.js) — AI trees and
+  // model assignments are independent files/systems, so there's no
+  // ordering dependency between them.
+  async reloadGameData() {
+    await Promise.all([this.reloadTrees(), this.reloadModels()])
+  }
+
+  // One random tree from `key`'s enabled set (see aiTrees/registry.js and
+  // _enabledTreesByKey) — called once per unit instance, at creation (see
+  // addHero/addTower/_spawnMob), not re-rolled per tick: a tree's own
+  // cooldowns/state assume the same tree keeps running. null (nothing
+  // enabled for this slot) is a safe, silent no-op for that unit — see
+  // interpreter.js's runTree.
+  _pickTree(key) {
+    const trees = this._enabledTreesByKey[key]
+    if (!trees?.length) return null
+    return trees[Math.floor(Math.random() * trees.length)]
+  }
+
+  // Which tree a given unit runs — set once per unit (see _pickTree) and
+  // just read back here every tick. The player's own hero has no tree at
+  // all — she's piloted (see update()'s isPlayer branch below).
   treeFor(unit) {
-    if (unit.kind === 'hero') return unit.isPlayer ? null : unit.isAce ? this._aceTree : this._botHeroTree
-    if (unit.kind === 'mob') return this._mobTree
-    if (unit.kind === 'tower') return this._towerTree
-    return null
+    return unit.isPlayer ? null : unit.aiTree ?? null
   }
 
   addHero(hero) {
+    if (!hero.isPlayer) hero.aiTree = this._pickTree('hero')
     this.heroes.push(hero)
     this.scene.add(hero.mesh)
     hero.onDeath = () => {
       const goldBefore = this.gold
-      // Every enemy hero pays out, not just the ace — the outer-lane bot
-      // heroes are worth less (GOLD/XP_FOR_HERO_KILL). Symmetric for the
-      // ace's XP: killing the player is worth XP_FOR_ACE_KILL, an ally bot
-      // XP_FOR_HERO_KILL (no gold for the ace — it has no shop). awardGold/
-      // awardXp/awardAceXp already ignore same-team deaths.
-      const isMainHero = hero.isAce || hero.isPlayer
+      // Every enemy hero pays out, not just whoever's running the Ace
+      // tree — the outer-lane bot heroes are worth less (GOLD/
+      // XP_FOR_HERO_KILL). Purely a reward-tuning choice keyed off
+      // aiTreeKey, same as any other tree assignment — not a structural
+      // distinction between kinds of hero. awardGold/awardXp/awardHeroXp
+      // already ignore same-team deaths.
+      const isMainHero = hero.isPlayer || hero.aiTreeKey === 'ace'
       this.awardGold(hero, isMainHero ? GOLD_FOR_ACE_KILL : GOLD_FOR_HERO_KILL)
       this.awardXp(hero, isMainHero ? XP_FOR_ACE_KILL : XP_FOR_HERO_KILL)
-      this.awardAceXp(hero, isMainHero ? XP_FOR_ACE_KILL : XP_FOR_HERO_KILL)
+      this.awardHeroXp(hero, isMainHero ? XP_FOR_ACE_KILL : XP_FOR_HERO_KILL)
       this._logKill(hero, this.gold - goldBefore)
     }
   }
 
   addTower(tower) {
+    tower.aiTree = this._pickTree('tower')
     this.towers.push(tower)
     this.scene.add(tower.mesh)
     tower.onDeath = () => {
@@ -176,7 +247,7 @@ export class World {
   _onTowerDestroyed(tower) {
     this.awardGold(tower, GOLD_FOR_TOWER_KILL, NEARBY_KILL_SHARE)
     this.awardXp(tower, XP_FOR_TOWER_KILL, NEARBY_KILL_SHARE)
-    this.awardAceXp(tower, XP_FOR_TOWER_KILL, NEARBY_KILL_SHARE)
+    this.awardHeroXp(tower, XP_FOR_TOWER_KILL, NEARBY_KILL_SHARE)
     this.effects.cancelAimLine(tower) // in case it died mid-telegraph
     // A dead tower's tree never runs again (runTree skips !alive units), so
     // without this attackTarget would stay frozen on whoever it last
@@ -203,11 +274,11 @@ export class World {
   // `nearbyShare` of it (0 = none) if they're alive within
   // NEARBY_KILL_RADIUS of the unit — an assist for being in the fight when
   // an ally mob/tower finished it. Callers pick the share per reward (mobs:
-  // XP only; towers: XP and gold). Shared by both awardXp (player) and
-  // awardAceXp (the ace), so a kill/assist is credited the same way
-  // regardless of which side's hero it is. A Salvage Scanner utility
-  // module boosts the player's gold (goldGainBonus) either way — the ace
-  // has no gold/modules to begin with.
+  // XP only; towers: XP and gold). Shared by awardXp (the player) and
+  // awardHeroXp (every other hero), so a kill/assist is credited the same
+  // way regardless of which hero it is. A Salvage Scanner utility module
+  // boosts the player's gold (goldGainBonus) either way — AI heroes have
+  // no gold/modules to begin with.
   _rewardFraction(unit, nearbyShare, beneficiary) {
     if (!beneficiary || unit.team === beneficiary.team) return 0
     if (unit.lastDamagedBy === beneficiary) return 1
@@ -262,27 +333,18 @@ export class World {
     this.heroes.find((h) => h.isPlayer)?.recomputeStats(this.level, this.equippedModules)
   }
 
-  // The ace's mirror of awardXp/addXp/_recomputePlayerStats above — same
-  // XP curve (xpForLevel) and the same per-level stat growth
-  // (Hero.recomputeAceStats), just no gold or modules: there's no shop
-  // decision for an AI to make, so those stay player-only.
-  awardAceXp(unit, amount, nearbyShare = 0) {
-    const ace = this.heroes.find((h) => h.isAce)
-    const fraction = this._rewardFraction(unit, nearbyShare, ace)
-    if (fraction > 0) this.addAceXp(Math.round(amount * fraction))
-  }
-
-  addAceXp(amount) {
-    this.aceXp += amount
-    while (this.aceLevel < MAX_LEVEL && this.aceXp >= xpForLevel(this.aceLevel)) {
-      this.aceXp -= xpForLevel(this.aceLevel)
-      this.aceLevel += 1
+  // Every AI-controlled hero's mirror of awardXp above — same XP curve
+  // (xpForLevel, via Hero.addXp/recomputeLeveledStats) and the same
+  // per-level stat growth, just no gold or modules: there's no shop
+  // decision for an AI to make, so those stay player-only. Checks every
+  // non-player hero on the beneficiary's team (not just one hard-coded
+  // "the ace") since any of them can land the killing blow or assist.
+  awardHeroXp(unit, amount, nearbyShare = 0) {
+    for (const hero of this.heroes) {
+      if (hero.isPlayer) continue
+      const fraction = this._rewardFraction(unit, nearbyShare, hero)
+      if (fraction > 0) hero.addXp(Math.round(amount * fraction))
     }
-    this._recomputeAceStats()
-  }
-
-  _recomputeAceStats() {
-    this.heroes.find((h) => h.isAce)?.recomputeAceStats(this.aceLevel)
   }
 
   // Buys and immediately equips a module (replacing whatever already
@@ -416,10 +478,10 @@ export class World {
   }
 
   // `playerFrozen` holds the player's hero still (no flight, no aiStep at
-  // all) without pausing anything else — every other unit (bot heroes, the
-  // ace, mobs, towers) keeps acting on its own clock. Set by main.js
-  // while the shop panel is
-  // open, so browsing modules doesn't also fly/fight Wando through it.
+  // all) without pausing anything else — every other hero (whichever tree
+  // each one runs), plus mobs and towers, keeps acting on its own clock.
+  // Set by main.js while the shop panel is open, so browsing modules
+  // doesn't also fly/fight Wando through it.
   update(dt, now, { playerFrozen = false } = {}) {
     if (this.matchOver) return
 
@@ -438,30 +500,35 @@ export class World {
       // one exception, since she's piloted rather than AI-driven at all.
       if (hero.isPlayer) {
         aiStep(hero, this, now, dt)
-      } else if (hero.isAce) {
-        runTree(this._aceTree, hero, this, now, dt, this._traceFor(hero))
       } else {
-        runTree(this._botHeroTree, hero, this, now, dt, this._traceFor(hero))
+        runTree(this.treeFor(hero), hero, this, now, dt, this._traceFor(hero))
       }
-      // Shield/turbo are both usable by either hero (the ace's own tree
-      // can turbo too) — keep their 3D visuals in sync here instead of
-      // duplicating per-hero in main.js.
+      // Shield/turbo are both usable by any hero (whichever tree it
+      // runs can turbo too) — keep their 3D visuals in sync here instead
+      // of duplicating per-hero in main.js.
       this.effects.setShieldActive(hero, now < hero.damageReductionUntil)
       this.effects.setBoosting(hero, now < hero.turboUntil)
     }
 
+    const mobStart = new Map()
     for (const mob of this.mobs) {
-      runTree(this._mobTree, mob, this, now, dt, this._traceFor(mob))
+      mobStart.set(mob, { x: mob.mesh.position.x, z: mob.mesh.position.z })
+      runTree(mob.aiTree, mob, this, now, dt, this._traceFor(mob))
       mob.followTerrain() // re-sit on the ground after this tick's move — see Mob.js
     }
     this._separateMobs()
+    this._faceMobMovement(mobStart)
 
     for (const tower of this.towers) {
-      runTree(this._towerTree, tower, this, now, dt, this._traceFor(tower))
+      runTree(tower.aiTree, tower, this, now, dt, this._traceFor(tower))
     }
     for (const stronghold of Object.values(this.strongholds)) {
       attackOnlyStep(stronghold, this, now)
     }
+
+    // After every unit has moved and fired this tick, so velocities and
+    // swept projectile paths both reflect this tick's positions.
+    this.projectiles.update(dt, now)
 
     this._cleanupDeadMobs()
     this._spawnWaves(dt)
@@ -504,6 +571,27 @@ export class World {
     }
   }
 
+  // moveToward (blockLibrary.js) already faces a mob toward whatever it's
+  // seeking, but _separateMobs above shoves position straight apart
+  // afterward without touching rotation at all — in a crowd (several mobs
+  // converging on the same target/lane spot), that push can easily be as
+  // big as the seek step itself, so facing only the seek direction left
+  // mobs visibly drifting sideways instead of looking like they're
+  // actually moving where they end up going. Re-deriving the facing from
+  // each mob's real net displacement this tick (seek + every separation
+  // nudge combined) instead fixes that without needing _separateMobs
+  // itself to know anything about rotation. A mob that didn't move at all
+  // (fighting via Attack, not Move) keeps whatever heading it already had.
+  _faceMobMovement(mobStart) {
+    for (const mob of this.mobs) {
+      const start = mobStart.get(mob)
+      if (!start) continue
+      const dx = mob.mesh.position.x - start.x
+      const dz = mob.mesh.position.z - start.z
+      if (dx * dx + dz * dz > 1e-6) mob.mesh.rotation.y = Math.atan2(dx, -dz)
+    }
+  }
+
   _cleanupDeadMobs() {
     this.mobs = this.mobs.filter((mob) => {
       if (mob.alive) return true
@@ -538,11 +626,12 @@ export class World {
     const laneX = randomLaneX(lane)
     const spawn = this._randomMobSpawnPoint(team, lane, laneX)
     const mob = new Mob(team, spawn.x, spawn.z, laneX)
+    mob.aiTree = this._pickTree('mob')
     mob.onDeath = () => {
       const goldBefore = this.gold
       this.awardGold(mob, GOLD_FOR_MOB_KILL)
       this.awardXp(mob, XP_FOR_MOB_KILL, NEARBY_KILL_SHARE) // assists: XP only, no gold
-      this.awardAceXp(mob, XP_FOR_MOB_KILL, NEARBY_KILL_SHARE)
+      this.awardHeroXp(mob, XP_FOR_MOB_KILL, NEARBY_KILL_SHARE)
       this._logKill(mob, this.gold - goldBefore)
     }
     this.mobs.push(mob)

@@ -108,36 +108,58 @@ export const STEER_MAX_RADIUS_PX = 110
 export const STEER_TURN_RATE = 0.9 // rad/sec at full steer deflection
 export const PITCH_LIMIT = 0.6 // radians, ~34 degrees either way
 
-// Manual fire is a straight-ahead raycast, not an angular cone: it hits
-// whatever's within a lateral distance of the exact forward line (a
-// forgiving "reticle width", not pixel-perfect), never something off to the
-// side. The tolerance widens with distance (FIRE_RAY_TOLERANCE at point-blank
-// up to +FIRE_RAY_SPREAD per unit of range) — a fixed tolerance made hits at
-// long range require near-pixel-perfect alignment, which read as "shots do
-// nothing far away" even though they were landing fine up close — see
-// .scratch/wando-gogu-arts/issues/06-controls-camera.md.
-// 2026-11-28: both reduced — at the camera's actual FOV and this portrait
-// viewport's narrow horizontal half-width, the old tolerance (1.8 flat, +0.12
-// per unit) was literally wider than the visible frame at close range (2.16
-// units of lateral forgiveness vs. ~0.94 units of actual on-screen half-
-// width at 3 units out), landing hits on targets nowhere near the crosshair
-// and reading as unintended auto-aim. FIRE_RAY_TOLERANCE must stay above
-// WANDO_STREAM_OFFSET (each wingtip stream's own ray is already that far
-// from the visual crosshair) or a target standing exactly on the crosshair
-// line stops being hit by either stream at all — caught via a direct-hit
-// regression test before shipping the first (too aggressive) cut of this
-// value. These stay comfortably inside the visible frame's horizontal
-// half-width at medium-to-long range, where the "hits things off-screen"
-// complaint actually came from; very close range (a few units out) still
-// has some unavoidable slack from the wingtip offset itself, same as real
-// wing-mounted guns only truly converging at one reference range.
-export const FIRE_RAY_TOLERANCE = 1.3
-export const FIRE_RAY_SPREAD = 0.05
+// Every ranged shot in the game — the player's gun and rocket, bot heroes,
+// mobs, towers, bases — is a real projectile with travel time (see
+// projectiles.js). It only hits what its path actually passes through:
+// each tick the bolt's swept segment is tested against every enemy's hit
+// sphere (hitRadius × HIT_RADIUS_SCALE[kind], centered on the mesh's
+// bounding-sphere center) plus the bolt's own radius. No aim cone, no
+// lateral tolerance that grows with range — a moving target has to be led.
+// The same rule applies to the player and to every bot.
+//
+// `speed` is units/sec, `radius` the bolt's own collision radius. A bot's
+// bolt flies up to its attackRange × PROJECTILE_RANGE_MULT before fizzling
+// (a little past its range, so a shot at a target that's moving away can
+// still arrive); the player's gun flies WANDO_ATTACK_RANGE.
+// 2026-12-07: replaced FIRE_RAY_TOLERANCE/FIRE_RAY_SPREAD (a widening,
+// near-hitscan forward ray that landed on whatever was roughly in front).
+export const PROJECTILE = {
+  player: { speed: 80, radius: 0.12 },
+  hero: { speed: 55, radius: 0.12 },
+  mob: { speed: 32, radius: 0.12 },
+  tower: { speed: 48, radius: 0.3 },
+  base: { speed: 55, radius: 0.4 },
+}
+export const PROJECTILE_RANGE_MULT = 1.5
+// The mesh's bounding sphere (Unit.hitRadius) is generous for flat ships —
+// wingtips and tail push it out well past the hull — so projectile hits
+// shrink it per kind. Lower = a tighter, more precise target.
+export const HIT_RADIUS_SCALE = { hero: 0.7, mob: 0.8, tower: 0.85, base: 0.85 }
+
+// Bot aim error (bot heroes, mobs, towers, bases — everything that isn't
+// the player). Each shot solves the intercept against the target's
+// *perceived* velocity — an exponentially smoothed estimate (see
+// TARGET_VELOCITY_SMOOTHING) that lags behind a turning target — scaled by
+// a lead factor drawn per shot from N(leadAccuracy, leadJitter): 1 is a
+// perfect lead, 0 aims straight at where the target is now. Then the
+// direction is knocked off by a random angle drawn from N(0, spreadDeg).
+// Fast, close or turning targets are the ones that get missed. Raise
+// leadJitter/spreadDeg (or lower leadAccuracy) to make bots miss more.
+export const BOT_AIM = {
+  hero: { leadAccuracy: 0.8, leadJitter: 0.45, spreadDeg: 7.5 },
+  mob: { leadAccuracy: 0.5, leadJitter: 0.4, spreadDeg: 4.5 },
+  tower: { leadAccuracy: 0.9, leadJitter: 0.25, spreadDeg: 2 },
+  base: { leadAccuracy: 0.9, leadJitter: 0.25, spreadDeg: 2 },
+}
+// Per-second blend rate of the velocity estimate bots aim with (1 - e^(-k·dt)
+// per tick). Lower = more lag = more misses on a target that just turned or
+// boosted. The player's lead indicator uses the raw velocity instead.
+export const TARGET_VELOCITY_SMOOTHING = 4
 
 // Wando is flying a starfighter, not melee-ing on foot — override the
 // Vanguard role's melee range with laser-cannon range so manual fire is both
 // usable while constantly moving forward and visibly a projectile (see
-// effects.js: ranged vs. melee attack visuals key off attackRange). Covers
+// projectiles.js: melee vs. projectile attacks key off attackRange). Covers
 // both the gun and the rocket (ai.js's manualAttack/fireRocket). Doubled
 // 36 -> 72 so enemies can be engaged from much further out.
 export const WANDO_ATTACK_RANGE = 72
@@ -157,6 +179,11 @@ export const WANDO_DAMAGE = 16
 // silhouette), not just barely-split center fire — Wando's own hull is
 // ~1.4 units wide, so this noticeably clears it on each side.
 export const WANDO_STREAM_OFFSET = 1.1
+// The twin streams angle inward to cross the crosshair line at this range
+// (see ai.js's manualAttack) — a target dead on the crosshair here takes
+// both bolts; nearer or further, each stream drifts up to
+// WANDO_STREAM_OFFSET off the line, so precise aim still pays.
+export const WANDO_GUN_CONVERGENCE = 36
 // Faster than the generic Vanguard bot speed — she's the player's ship, not
 // a ground-based mirror-match hero.
 export const WANDO_SPEED = 10
@@ -296,10 +323,11 @@ export const ROCKET_COOLDOWN_MS = 8000
 export const ROCKET_DAMAGE = 90
 export const ROCKET_RADIUS = 8
 export const ROCKET_SPEED = 26 // units/sec — slower than bullets, so it's visibly a projectile in flight
-// Rocket hit detection reuses the gun's forward-ray check but more
-// forgiving (a bigger projectile should be easier to land), hence the
-// larger added tolerance on top of the gun's own FIRE_RAY_TOLERANCE/SPREAD.
-export const ROCKET_EXTRA_TOLERANCE = 2.5
+// The rocket is a real projectile like the gun's bolts (see projectiles.js)
+// with a proximity fuse: it detonates when its path passes within this
+// distance of an enemy's hit sphere (or at max range / on hitting the
+// ground), then deals ROCKET_DAMAGE to everything within ROCKET_RADIUS.
+export const ROCKET_PROXIMITY = 1.5
 
 // Wando's second special action: a temporary speed boost.
 export const TURBO_DURATION_MS = 3000
@@ -413,22 +441,8 @@ export const NEARBY_KILL_SHARE = 0.5
 // only ever displays the last handful anyway (see hud.js's MAX_LOG_LINES).
 export const MAX_LOG_ENTRIES = 50
 
-// The single enemy hero (an aggressive "ace") — distinct from the 5 ally
-// hero roles and from the generic mob/bot-hero chase loop entirely:
-// stronger stats, flies like a plane (ai.js's aceStep steers it the same
-// way Hero.flyForward pilots the player, just AI-driven instead of input-
-// driven), hunts the player specifically from much farther away than the
-// normal AGGRO_RADIUS, and uses the player's own rocket/turbo kit instead
-// of a role ability. See .scratch/wando-gogu-arts/issues/05-ai-behavior.md.
-export const ENEMY_ACE_STATS = { hp: 420, damage: 30, attackRange: 12, attackIntervalMs: 450, speed: 11 }
-export const ENEMY_ACE_HUNT_RADIUS = 90
-// Well outside WANDO_COLLISION_RADIUS — once this close it peels away
-// instead of continuing to close distance, so it reads as a fighter plane
-// making firing passes rather than beelining into a collision every time.
-export const ENEMY_ACE_BREAK_OFF_RADIUS = 6
-export const ENEMY_ACE_ROCKET_RANGE = 26
-export const ENEMY_ACE_ROCKET_COOLDOWN_MS = 6000
-export const ENEMY_ACE_TURBO_COOLDOWN_MS = 7000
-// Converts an angular error (radians) into a -1..1 stick value for
-// Hero.flyForward's steer.x/y — higher is a snappier (less floaty) turn.
-export const ENEMY_ACE_STEER_GAIN = 2.5
+// There's no "ace" unit kind — every hero (ally or enemy, player or
+// AI-controlled) is built from the same HERO_STATS[role] block and the
+// same per-level growth below; only its assigned AI tree can make one
+// hero behave more aggressively than another (see World.js's treeFor,
+// Hero.js's aiTreeKey, src/aiTrees/trees/ace-default.json).

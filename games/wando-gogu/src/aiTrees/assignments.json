@@ -1,6 +1,17 @@
 {
-  "mob": "mob-default",
-  "tower": "tower-default",
-  "ace": "ace-default",
-  "hero": "bot-hero-default"
+  "mob": [
+    "mob-default",
+    "mob-objective",
+    "mob-offensive"
+  ],
+  "tower": [
+    "tower-default"
+  ],
+  "hero": [
+    "ace-default",
+    "bot-hero-default",
+    "hero-offensive",
+    "hero-objective",
+    "hero-defensive"
+  ]
 }

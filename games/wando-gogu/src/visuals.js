@@ -1,74 +1,69 @@
 import * as THREE from 'three'
-import { HERO_ROLES, TEAM_COLOR, BASE_Z, otherTeam } from './config.js'
+import { BASE_Z, otherTeam } from './config.js'
 import { bakeUnit } from './models/common.js'
 import { HILLS, terrainHeightAt } from './terrain.js'
 import * as armor from './models/armor.js'
 import * as sleek from './models/sleek.js'
 import * as drone from './models/drone.js'
-
-// Procedural primitive meshes only — no textures/models, per
-// .scratch/wando-gogu-arts/issues/07-visual-style.md. Each hero role gets a
-// distinct simple shape/size so silhouettes read even without detail.
-export function createHeroMesh(role, team) {
-  const color = TEAM_COLOR[team]
-  const material = new THREE.MeshStandardMaterial({ color })
-  let geometry
-
-  switch (role) {
-    case HERO_ROLES.VANGUARD:
-      geometry = new THREE.BoxGeometry(1.4, 1.8, 1.4)
-      break
-    case HERO_ROLES.MYSTIC:
-      geometry = new THREE.SphereGeometry(0.9, 12, 10)
-      break
-    case HERO_ROLES.MARKSMAN:
-      geometry = new THREE.CylinderGeometry(0.4, 0.6, 2.2, 8)
-      break
-    case HERO_ROLES.SKIRMISHER:
-      geometry = new THREE.ConeGeometry(0.8, 1.8, 6)
-      break
-    case HERO_ROLES.SENTINEL:
-    default:
-      geometry = new THREE.BoxGeometry(2, 2, 2)
-      break
-  }
-
-  const mesh = new THREE.Mesh(geometry, material)
-  mesh.position.y = role === HERO_ROLES.MYSTIC ? 2.2 : 1 // Mystic hovers higher — flavor only.
-  return mesh
-}
+import * as wedge from './models/wedge.js'
+import * as spidr from './models/spidr.js'
+import * as brute from './models/brute.js'
+import modelAssignments from './modelAssignments.json' with { type: 'json' }
 
 // Unit meshes come from the active model theme (src/models/*). Each family
 // builds a detailed Group; bakeUnit turns it into a game-ready unit mesh —
 // see src/models/common.js for the details (own root hull material for hit
 // flashes, merged shared parts, origin heights matching the old primitive
-// meshes so health bars/aim lines/targeting stay put). Swap THEME to any
-// family (armor, sleek, drone) to restyle every unit at once.
-const THEME = armor
+// meshes so health bars/aim lines/targeting stay put). Which family is
+// "effective" for each unit type is data, not a hardcoded constant — see
+// src/modelAssignments.json (editable via editor.html's Model profile
+// screen, same idea as src/aiTrees/assignments.json for AI trees, just
+// for visuals instead of behavior) and gallery.html for browsing/comparing
+// every family side by side.
+const FAMILIES_BY_ID = { armor, sleek, drone, wedge, spidr, brute }
+function familyFor(unitType) {
+  return FAMILIES_BY_ID[modelAssignments[unitType]] ?? armor
+}
+
+// Dev-only live refetch (main.js's "Refresh Game Data" button, via
+// World.reloadModels) — modelAssignments.json's writes are deliberately
+// excluded from Vite's watcher (see vite.config.js), so this tab's own
+// static import of it never updates on its own. Mutates the existing
+// object in place rather than reassigning — an import binding can't be
+// reassigned, and every createXMesh above reads modelAssignments fresh on
+// each call anyway, so this alone is enough for every *future* mesh
+// (World.reloadModels also rebuilds whichever are already on screen).
+export function reloadModelAssignments(fresh) {
+  for (const key of Object.keys(modelAssignments)) delete modelAssignments[key]
+  Object.assign(modelAssignments, fresh)
+}
 
 // The player picks her ship from these at the start of a match (see
-// shipPicker.js). The enemy ace always flies the FIRST one — which is also
-// what createPlayerShipMesh builds by default.
+// shipPicker.js) — her own choice always overrides modelAssignments's
+// 'fighter' entry, which only governs the *default* (her ship before she
+// picks, and every enemy-team hero, which never gets a choice at all).
 export const SHIP_CHOICES = [armor, sleek, drone]
 
 // Origin heights of the original primitive meshes (their centers) — the
 // game positions health bars etc. relative to these.
 const LIFT = { mob: 0.45, fighter: 1, tower: 3, base: 2.5 }
 
-function themed(type, team, family = THEME) {
+function themed(type, team, family) {
   return bakeUnit(`${family.id}:${type}`, family[type], team, LIFT[type])
 }
 
 // Wando's ship and the enemy ace — built along local -Z (the shared forward
 // convention, see Hero.getForwardVector/mesh.lookAt). `family` is one of
-// SHIP_CHOICES; Hero.js calls this without one, which gives SHIP_CHOICES[0]
-// (main.js swaps the player's mesh after she picks).
-export function createPlayerShipMesh(team, family = SHIP_CHOICES[0]) {
+// SHIP_CHOICES; Hero.js calls this without one for every hero but the
+// player's own post-pick mesh (main.js swaps that in once shipPicker.js
+// resolves), which is why the default here is modelAssignments-driven
+// rather than always SHIP_CHOICES[0].
+export function createPlayerShipMesh(team, family = familyFor('fighter')) {
   return themed('fighter', team, family)
 }
 
 export function createMobMesh(team) {
-  return themed('mob', team)
+  return themed('mob', team, familyFor('mob'))
 }
 
 // Static structures never turn, so point them at the opposing base once —
@@ -82,11 +77,11 @@ function faceEnemyBase(mesh, team) {
 }
 
 export function createTowerMesh(team) {
-  return faceEnemyBase(themed('tower', team), team)
+  return faceEnemyBase(themed('tower', team, familyFor('tower')), team)
 }
 
 export function createBaseMesh(team) {
-  return faceEnemyBase(themed('base', team), team)
+  return faceEnemyBase(themed('base', team, familyFor('base')), team)
 }
 
 const RUBBLE_COLORS = [0x6b5d52, 0x554940, 0x7a6a5c, 0x4a4039]

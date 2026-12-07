@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Wando &amp; Gogu — Special Attacks</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #11161f;
+        --surface: #161c28;
+        --surface-2: #1c2433;
+        --surface-3: #232d40;
+        --border: #2a3344;
+        --text: #e8ecf1;
+        --text-2: #8fa0b8;
+        --accent: #9b6bff;
+        --like: #2fbf71;
+        --maybe: #e0a526;
+        --pass: #d0525a;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: system-ui, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        font-size: 14px;
+        line-height: 1.45;
+      }
+      a {
+        color: #5ad1ff;
+      }
+      button {
+        font-family: inherit;
+        font-size: 13px;
+        cursor: pointer;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        color: var(--text);
+        border-radius: 8px;
+        padding: 6px 12px;
+      }
+      button:hover {
+        border-color: #3d4a60;
+      }
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        background: var(--surface);
+        border-bottom: 1px solid var(--border);
+        padding: 14px 24px 12px;
+      }
+      .header-row {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+      }
+      header h1 {
+        margin: 0;
+        font-size: 20px;
+      }
+      header .sub {
+        color: var(--text-2);
+        font-size: 13px;
+      }
+      .links {
+        margin-left: auto;
+        display: flex;
+        gap: 14px;
+        font-size: 13px;
+        white-space: nowrap;
+      }
+      @media (max-width: 700px) {
+        header {
+          position: static;
+          padding: 12px;
+        }
+        .header-row {
+          flex-wrap: wrap;
+          gap: 8px;
+        }
+        .links {
+          margin-left: 0;
+        }
+      }
+      .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 16px;
+        margin-top: 12px;
+      }
+      .chip-group {
+        display: flex;
+        gap: 4px;
+        align-items: center;
+      }
+      .chip-group .label {
+        font-size: 12px;
+        color: var(--text-2);
+        margin-right: 4px;
+      }
+      .chip {
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 12px;
+      }
+      .chip.active {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #11161f;
+        font-weight: 600;
+      }
+      .counts {
+        font-size: 12px;
+        color: var(--text-2);
+        margin-left: auto;
+        display: flex;
+        gap: 12px;
+        align-items: center;
+      }
+      .counts b {
+        color: var(--text);
+      }
+      #copy-btn {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #11161f;
+        font-weight: 600;
+      }
+      .round-intro {
+        padding: 16px 24px 0;
+        color: var(--text-2);
+        font-size: 13px;
+      }
+      main {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(620px, 1fr));
+        gap: 20px;
+        padding: 16px 24px 40px;
+      }
+      @media (max-width: 700px) {
+        main {
+          grid-template-columns: 1fr;
+          padding: 12px;
+        }
+      }
+      .set {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .set.verdict-like {
+        border-color: var(--like);
+      }
+      .set.verdict-maybe {
+        border-color: var(--maybe);
+      }
+      .set.verdict-pass {
+        opacity: 0.55;
+      }
+      .set.baseline {
+        border-style: dashed;
+      }
+      .set-head {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .set-num {
+        font-size: 12px;
+        color: var(--text-2);
+        font-variant-numeric: tabular-nums;
+      }
+      .set-head h2 {
+        margin: 0;
+        font-size: 19px;
+      }
+      .pills {
+        margin-left: auto;
+        display: flex;
+        gap: 6px;
+      }
+      .pill {
+        font-size: 11px;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: var(--surface-3);
+        color: var(--text-2);
+        border: 1px solid var(--border);
+        white-space: nowrap;
+      }
+      .tagline {
+        font-style: italic;
+        color: #c9d3e0;
+        margin: -4px 0 0;
+      }
+      .playstyle {
+        margin: 0;
+      }
+      .loop {
+        font-size: 13px;
+        background: var(--surface-2);
+        border-radius: 8px;
+        padding: 8px 10px;
+      }
+      .loop b {
+        color: var(--accent);
+      }
+      .abilities {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 10px;
+      }
+      @media (max-width: 700px) {
+        .abilities {
+          grid-template-columns: 1fr;
+        }
+      }
+      .ability {
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 10px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .ability-top {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .key {
+        width: 22px;
+        height: 22px;
+        border-radius: 6px;
+        background: var(--surface-3);
+        border: 1px solid #3a4356;
+        font-size: 12px;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: none;
+      }
+      .ability-icon {
+        font-size: 20px;
+      }
+      .ability-name {
+        font-weight: 600;
+        line-height: 1.2;
+      }
+      .ability-meta {
+        font-size: 11px;
+        color: var(--text-2);
+      }
+      .ability-summary {
+        font-size: 13px;
+      }
+      .numbers {
+        font-size: 12px;
+        color: #f0d58a;
+        font-variant-numeric: tabular-nums;
+      }
+      details {
+        font-size: 12px;
+        color: var(--text-2);
+      }
+      details summary {
+        cursor: pointer;
+        user-select: none;
+      }
+      details p {
+        margin: 6px 0 0;
+      }
+      details b {
+        color: var(--text);
+        font-weight: 600;
+      }
+      h3 {
+        margin: 0 0 6px;
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--text-2);
+      }
+      .combos {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .combo {
+        display: grid;
+        grid-template-columns: 72px 1fr;
+        gap: 10px;
+        font-size: 13px;
+        align-items: baseline;
+      }
+      .combo-icons {
+        font-size: 15px;
+        white-space: nowrap;
+      }
+      .combo-name {
+        font-weight: 600;
+      }
+      .signature {
+        background: linear-gradient(90deg, rgba(155, 107, 255, 0.18), rgba(155, 107, 255, 0.04));
+        border: 1px solid rgba(155, 107, 255, 0.5);
+        border-radius: 10px;
+        padding: 10px 12px;
+        font-size: 13px;
+      }
+      .signature .combo-name {
+        color: #cdb6ff;
+      }
+      .proscons {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+        font-size: 13px;
+      }
+      .proscons ul {
+        margin: 0;
+        padding-left: 18px;
+      }
+      .counter {
+        font-size: 13px;
+        color: var(--text-2);
+      }
+      .counter b {
+        color: var(--text);
+      }
+      .review {
+        border-top: 1px solid var(--border);
+        padding-top: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .verdicts {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .verdict-btn {
+        flex: 1;
+        padding: 8px;
+        font-size: 13px;
+      }
+      .verdict-btn.on.like {
+        background: var(--like);
+        border-color: var(--like);
+        color: #0b1a12;
+        font-weight: 700;
+      }
+      .verdict-btn.on.maybe {
+        background: var(--maybe);
+        border-color: var(--maybe);
+        color: #1f1602;
+        font-weight: 700;
+      }
+      .verdict-btn.on.pass {
+        background: var(--pass);
+        border-color: var(--pass);
+        color: #fff;
+        font-weight: 700;
+      }
+      textarea {
+        width: 100%;
+        min-height: 54px;
+        resize: vertical;
+        font-family: inherit;
+        font-size: 13px;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        color: var(--text);
+        border-radius: 8px;
+        padding: 8px 10px;
+      }
+      .saved {
+        font-size: 11px;
+        color: var(--text-2);
+        min-width: 60px;
+        text-align: right;
+      }
+      #empty {
+        grid-column: 1 / -1;
+        text-align: center;
+        color: var(--text-2);
+        padding: 60px 0;
+      }
+      #toast {
+        position: fixed;
+        bottom: 20px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: var(--accent);
+        color: #11161f;
+        font-weight: 600;
+        padding: 10px 16px;
+        border-radius: 10px;
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="header-row">
+        <div>
+          <h1>⚡ Special Attacks</h1>
+          <div class="sub">Design rounds for each ship's 3 special attacks. Mark each set, add notes, then copy your picks.</div>
+        </div>
+        <div class="links">
+          <a href="./editor.html">← Game Data Editor</a>
+          <a href="./match-sim.html">Match Sim</a>
+        </div>
+      </div>
+      <div class="toolbar">
+        <div class="chip-group" id="round-chips"><span class="label">Round</span></div>
+        <div class="chip-group" id="ship-chips"><span class="label">Ship</span></div>
+        <div class="chip-group" id="verdict-chips"><span class="label">Verdict</span></div>
+        <div class="counts">
+          <span id="counts"></span>
+          <button id="copy-btn">📋 Copy picks</button>
+        </div>
+      </div>
+    </header>
+    <div class="round-intro" id="round-intro"></div>
+    <main id="sets"></main>
+    <div id="toast"></div>
+    <script type="module" src="./specialAttacksMain.js"></script>
+  </body>
+</html>

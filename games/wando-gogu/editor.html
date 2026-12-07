@@ -99,6 +99,263 @@
       #toolbar .spacer {
         flex: 1;
       }
+      /* Three top-level pages, swapped via editorMain.js's showXPage
+         functions instead of ever showing more than one at once:
+         - unit-types-page: the initial screen and "← Back"'s target — one
+           card per unit type (mob/tower/hero/base), each showing its
+           current AI + model assignment.
+         - unit-profile-page: one unit type's own screen (reached by
+           clicking its card) — assign/edit/tune its AI tree(s), see/
+           change its model.
+         - editor-page: the actual tree canvas, only once a tree is open.
+         Match Sim (not about any one unit type, unlike the Assignments
+         panel this used to dock alongside — removed once every slot's
+         "Use this" on unit-profile-page covered the same ground) docks on
+         unit-types-page instead, the same way it used to dock beside the
+         canvas; that page is a row so it can sit beside the scrollable
+         grid. */
+      #unit-types-page {
+        flex: 1;
+        display: flex;
+        min-width: 0;
+      }
+      #unit-types-page.hidden {
+        display: none;
+      }
+      #unit-types-scroll {
+        flex: 1;
+        min-width: 0;
+        overflow-y: auto;
+        padding: 60px 24px;
+      }
+      #unit-types-inner {
+        width: 100%;
+        max-width: 960px;
+        margin: 0 auto;
+      }
+      #unit-types-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 20px;
+      }
+      #unit-types-header h1 {
+        font-size: 22px;
+        margin: 0;
+      }
+      #unit-types-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+        gap: 16px;
+      }
+      .unit-type-card {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 18px;
+        background: #161c28;
+        border: 1px solid #2a3344;
+        border-radius: 10px;
+        cursor: pointer;
+      }
+      .unit-type-card:hover {
+        border-color: #5ad1ff;
+        background: #1c2433;
+      }
+      .unit-type-card-title {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 17px;
+        font-weight: bold;
+      }
+      .unit-type-card-title .icon {
+        font-size: 24px;
+      }
+      .unit-type-card-row {
+        font-size: 12px;
+        color: #c3cedd;
+      }
+      .unit-type-card-row b {
+        color: #8fa0b8;
+        font-weight: normal;
+      }
+      #uncategorized-section {
+        margin-top: 30px;
+        padding-top: 20px;
+        border-top: 1px solid #2a3344;
+      }
+      #uncategorized-section h2 {
+        font-size: 14px;
+        margin: 0 0 4px;
+      }
+      /* Per-unit-type screen (editorMain.js's showUnitProfilePage). */
+      #unit-profile-page {
+        flex: 1;
+        display: none;
+        min-width: 0;
+      }
+      #unit-profile-page.open {
+        display: flex;
+      }
+      #unit-profile-scroll {
+        flex: 1;
+        overflow-y: auto;
+        padding: 40px 24px;
+      }
+      #unit-profile-inner {
+        width: 100%;
+        max-width: 960px;
+        margin: 0 auto;
+      }
+      #unit-profile-header {
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
+        margin: 16px 0 24px;
+        font-size: 22px;
+        font-weight: bold;
+      }
+      #unit-profile-header .desc {
+        font-size: 13px;
+        font-weight: normal;
+        color: #8fa0b8;
+      }
+      .ai-slot-section {
+        margin-bottom: 30px;
+      }
+      .ai-slot-section h2 {
+        font-size: 13px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: #8fa0b8;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin: 0 0 10px;
+      }
+      .ai-slot-section h2 button {
+        text-transform: none;
+        letter-spacing: 0;
+        font-size: 12px;
+        background: #2a3344;
+        border: 1px solid #3a4356;
+        color: #e8ecf1;
+        border-radius: 6px;
+        padding: 4px 10px;
+        cursor: pointer;
+      }
+      #unit-profile-model {
+        margin-top: 10px;
+        padding: 16px;
+        background: #161c28;
+        border: 1px solid #2a3344;
+        border-radius: 10px;
+      }
+      #unit-profile-model h2 {
+        font-size: 13px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: #8fa0b8;
+        margin: 0 0 10px;
+      }
+      /* gallery.html?type=<key>&embed=1 rendered in place, instead of a
+         link out to it — the iframe has its own independent viewport, so
+         gallery.html's fixed-position preview canvas sizes to this box
+         with no changes needed on that side. */
+      .model-gallery-frame {
+        display: block;
+        width: 100%;
+        height: 480px;
+        border: 1px solid #2a3344;
+        border-radius: 8px;
+        background: #11161f;
+      }
+      /* The card grid used both for a unit type's AI slot(s) and the
+         uncategorized-trees section — same look as the old flat tree
+         list, just always pre-filtered to one unit type (or "none"). */
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+        gap: 14px;
+      }
+      .tree-card {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 16px;
+        background: #161c28;
+        border: 1px solid #2a3344;
+        border-radius: 10px;
+        cursor: pointer;
+      }
+      .tree-card:hover {
+        border-color: #5ad1ff;
+        background: #1c2433;
+      }
+      .tree-card-icon {
+        font-size: 26px;
+        line-height: 1;
+      }
+      .tree-card-name {
+        font-size: 14px;
+        font-weight: bold;
+      }
+      .tree-card-meta {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .tree-card-type {
+        font-size: 11px;
+        color: #8fa0b8;
+      }
+      .tree-card-id {
+        font-size: 11px;
+        color: #5a6578;
+        margin-top: auto;
+      }
+      /* Same category colors as ai-tuning.html's profile catalog — a
+         profile tree (generated by scripts/build-profile-trees.js) shows
+         its category here too, so the two pages read consistently. */
+      .category-pill {
+        font-size: 10px;
+        padding: 2px 7px;
+        border-radius: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+      }
+      .category-defensive {
+        background: #1d3a2e;
+        color: #5ad18f;
+      }
+      .category-offensive {
+        background: #3a1d1d;
+        color: #ff8a6a;
+      }
+      .category-objective {
+        background: #1d2b3a;
+        color: #5ad1ff;
+      }
+      .tree-list-empty {
+        grid-column: 1 / -1;
+        color: #8fa0b8;
+        padding: 20px;
+        text-align: center;
+      }
+      #editor-page {
+        display: none;
+        flex: 1;
+        min-width: 0;
+      }
+      #editor-page.open {
+        display: flex;
+      }
+      #current-tree-name {
+        font-size: 14px;
+        font-weight: bold;
+      }
       #status {
         font-size: 12px;
         color: #8fa0b8;
@@ -114,6 +371,20 @@
         flex: 1;
         overflow: auto;
         background: radial-gradient(circle, #1a202c 1px, transparent 1px) 0 0 / 22px 22px, #11161f;
+      }
+      /* Floats over the canvas itself (not the toolbar) since it only
+         ever acts on the canvas's own content. */
+      #autolayout-btn {
+        position: absolute;
+        bottom: 12px;
+        left: 12px;
+        z-index: 5;
+        background: #2a3344;
+        border: 1px solid #3a4356;
+        color: #e8ecf1;
+        border-radius: 6px;
+        padding: 6px 12px;
+        font-size: 13px;
       }
       /* Simulate mode (editorMain.js): a live sandbox to the right of the
          tree — place units, watch the currently-edited tree run against
@@ -301,27 +572,48 @@
       .palette-block .info-icon {
         float: right;
       }
-      .node .param-row {
+      /* Read-only on-canvas summary of a node's current param values — the
+         live, editable form for these now only exists in #node-config-panel
+         (see editorMain.js's renderNodeSidebar), opened by clicking the
+         node. One line, truncated rather than wrapped, so a node's canvas
+         footprint no longer grows with how many params its block has. */
+      .node .param-summary {
+        margin-top: 4px;
+        font-size: 10px;
+        color: #8fa0b8;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .node.selected {
+        border-color: #5ad1ff;
+        box-shadow: 0 0 0 2px rgba(90, 209, 255, 0.35);
+      }
+      /* The sidebar's own param form (editorMain.js's renderNodeSidebar) —
+         same param-row shape as the canvas used to render inline, just
+         roomier since it isn't fighting a 190px node width anymore. */
+      #node-config-panel .param-row {
         display: flex;
         align-items: center;
-        gap: 4px;
-        margin-top: 3px;
+        gap: 8px;
+        margin-top: 10px;
       }
-      .node .param-row label {
+      #node-config-panel .param-row label {
         flex: none;
+        width: 110px;
         color: #8fa0b8;
-        font-size: 10px;
+        font-size: 12px;
       }
-      .node .param-row input,
-      .node .param-row select {
+      #node-config-panel .param-row input,
+      #node-config-panel .param-row select {
         flex: 1;
         min-width: 0;
         background: #11161f;
         border: 1px solid #2a3344;
         color: #e8ecf1;
         border-radius: 4px;
-        padding: 2px 4px;
-        font-size: 11px;
+        padding: 5px 6px;
+        font-size: 13px;
       }
       .node .port {
         position: absolute;
@@ -358,81 +650,298 @@
         text-align: center;
         padding: 0;
       }
-      #assignments-panel {
-        flex: none;
-        padding: 10px 14px;
-        background: #161c28;
-        border-top: 1px solid #2a3344;
+      /* Card actions (editorMain.js's renderAiSlotSection) — any number of
+         a slot's cards can be toggled on at once; Edit/Tune are always
+         there. */
+      .tree-card .actions {
         display: flex;
-        gap: 16px;
-        align-items: center;
-        font-size: 13px;
+        gap: 6px;
+        margin-top: 2px;
       }
-      #assignments-panel select {
+      .tree-card .actions button {
+        flex: 1;
+        background: #1c2433;
+        border: 1px solid #2a3344;
+        color: #c8d2df;
+        border-radius: 6px;
+        padding: 5px 6px;
+        font-size: 11px;
+        font-family: inherit;
+        cursor: pointer;
+      }
+      .tree-card .actions button:hover {
+        border-color: #5ad1ff;
+      }
+      .tree-card.enabled {
+        border-color: #3ddc73;
+      }
+      .toggle-enabled-btn.on {
+        background: #3ddc73;
+        border-color: #3ddc73;
+        color: #0a1622;
+        font-weight: bold;
+      }
+      .ai-slot-hint {
+        font-size: 11px;
+        color: #8fa0b8;
+        margin: -4px 0 10px;
+      }
+      /* The manual classifier on an Unknown card — a plain label + select
+         (not a click-through), so it's obviously a separate, lightweight
+         action from opening the tree itself. */
+      .tree-card-classify {
+        font-size: 11px;
+        color: #8fa0b8;
+      }
+      .tree-card-classify select {
+        display: block;
+        width: 100%;
+        margin-top: 4px;
         background: #1c2433;
         border: 1px solid #2a3344;
         color: #e8ecf1;
         border-radius: 6px;
         padding: 4px 6px;
+        font-size: 12px;
+      }
+      /* Node config sidebar (editorMain.js's renderNodeSidebar) — opens on
+         clicking a node on the canvas; closes via its own × or by clicking
+         empty canvas. The node itself only ever shows a read-only summary
+         (see .param-summary above) — this is the only place its params are
+         actually editable. */
+      #node-config-panel {
+        flex: none;
+        width: 300px;
+        display: none;
+        flex-direction: column;
+        background: #161c28;
+        border-left: 1px solid #2a3344;
+        padding: 16px;
+        overflow-y: auto;
+      }
+      #node-config-panel.open {
+        display: flex;
+      }
+      #node-config-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 4px;
+      }
+      #node-config-title {
+        font-size: 14px;
+      }
+      #node-config-description {
+        font-size: 12px;
+        color: #8fa0b8;
+        margin: 6px 0 4px;
+        line-height: 1.4;
+      }
+      #node-config-empty {
+        font-size: 12px;
+        color: #8fa0b8;
+        margin-top: 12px;
+      }
+      /* "Tune" prompt (editorMain.js) — hands off to an actual Claude
+         session rather than attempting automated tuning from this page
+         itself; mirrors gallery.html's "New iteration" overlay. */
+      #tune-overlay {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 10;
+        background: rgba(10, 14, 20, 0.7);
+        align-items: center;
+        justify-content: center;
+      }
+      #tune-overlay.open {
+        display: flex;
+      }
+      #tune-panel {
+        width: min(560px, 90vw);
+        background: #161c28;
+        border: 1px solid #2a3344;
+        border-radius: 10px;
+        padding: 16px;
+      }
+      #tune-panel h3 {
+        margin: 0 0 10px;
+        font-size: 14px;
+      }
+      #tune-panel .assignment-row {
+        margin-bottom: 10px;
+      }
+      #tune-panel select,
+      #tune-panel input[type='text'] {
+        background: #1c2433;
+        border: 1px solid #2a3344;
+        color: #e8ecf1;
+        border-radius: 6px;
+        padding: 6px 8px;
+        font-size: 13px;
+        width: 100%;
+      }
+      #tune-generate-btn {
+        width: 100%;
+      }
+      #tune-textarea {
+        width: 100%;
+        height: 160px;
+        background: #0c0f16;
+        border: 1px solid #2a3344;
+        color: #e8ecf1;
+        border-radius: 8px;
+        padding: 10px;
+        font-size: 12px;
+        font-family: ui-monospace, monospace;
+        resize: vertical;
+        margin-top: 10px;
+      }
+      #tune-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+        margin-top: 10px;
+      }
+      #tune-actions button {
+        background: #2a3344;
+        border: 1px solid #3a4356;
+        color: #e8ecf1;
+        border-radius: 6px;
+        padding: 7px 14px;
+        font-size: 13px;
+        font-family: inherit;
+        cursor: pointer;
+      }
+      #tune-copy-btn {
+        background: #5ad1ff;
+        border-color: #5ad1ff;
+        color: #0a1622;
+        font-weight: bold;
       }
     </style>
   </head>
   <body>
-    <div id="palette">
-      <h2>Composites</h2>
-      <div data-category="composite"></div>
-      <h2>Conditions</h2>
-      <div data-category="condition"></div>
-      <h2>Actions</h2>
-      <div data-category="action"></div>
+    <div id="unit-types-page">
+      <div id="unit-types-scroll">
+        <div id="unit-types-inner">
+          <div id="unit-types-header">
+            <h1>Unit Types</h1>
+            <div style="display: flex; gap: 8px">
+              <button id="match-sim-btn" onclick="window.open('./match-sim.html', '_blank')">🏟 Match Sim ↗</button>
+              <button id="special-attacks-btn" onclick="window.open('./special-attacks.html', '_blank')">⚡ Special Attacks ↗</button>
+            </div>
+          </div>
+          <div id="unit-types-grid"></div>
+          <div id="uncategorized-section" style="display: none">
+            <h2>Uncategorized trees</h2>
+            <div style="font-size: 12px; color: #8fa0b8; margin-bottom: 10px">
+              These don't match any unit type above — classify one to fold it into that type's list below.
+            </div>
+            <div id="uncategorized-list" class="grid"></div>
+          </div>
+        </div>
+      </div>
     </div>
-    <div id="main">
-      <div id="toolbar">
-        <select id="tree-select"></select>
-        <button id="new-tree-btn">New Tree</button>
-        <button id="save-tree-btn" class="primary">Save Tree</button>
-        <button id="autolayout-btn">Autolayout</button>
-        <button id="simulate-btn">▶ Simulate</button>
-        <div class="spacer"></div>
-        <span id="status"></span>
-      </div>
-      <div id="editor-body">
-        <div id="canvas-wrap">
-          <div id="canvas">
-            <svg id="wires"></svg>
-          </div>
-        </div>
-        <div id="sim-panel">
-          <div id="sim-toolbar">
-            <div class="sim-row">
-              <span id="sim-testing-label">Testing: —</span>
-            </div>
-            <div class="sim-row">
-              <span id="sim-target-label">Target: —</span>
-            </div>
-            <div class="sim-row">
-              <label>Stat profile</label>
-              <select id="sim-role-select"></select>
-            </div>
-            <div class="sim-row" id="sim-place-row"></div>
-            <div class="sim-row">
-              <button id="sim-team-ally" class="sim-team">Place as Ally</button>
-              <button id="sim-team-enemy" class="sim-team">Place as Enemy</button>
-              <div class="spacer"></div>
-              <button id="sim-remove-btn" class="danger">Remove Selected</button>
-              <button id="sim-clear-btn" class="danger">Clear Placed</button>
-              <button id="sim-stop-btn">■ Stop</button>
-            </div>
-          </div>
-          <div id="sim-canvas-wrap">
-            <canvas id="sim-canvas" width="360" height="480"></canvas>
-          </div>
-          <div id="sim-legend">
-            Click a unit button then click the field to place it. Drag a placed unit to move it, click it then "Remove Selected" to delete it. On the tree canvas: green = this node ran and succeeded this tick, amber = it ran but failed (no effect — no target, on cooldown, etc).
-          </div>
+    <div id="unit-profile-page">
+      <div id="unit-profile-scroll">
+        <div id="unit-profile-inner">
+          <button id="unit-profile-back-btn">← Back</button>
+          <div id="unit-profile-header"></div>
+          <div id="unit-profile-ai"></div>
+          <div id="unit-profile-model"></div>
         </div>
       </div>
-      <div id="assignments-panel"></div>
+    </div>
+    <div id="tune-overlay">
+      <div id="tune-panel">
+        <h3 id="tune-title">Tune</h3>
+        <div class="assignment-row">
+          <label>Success criteria</label>
+          <select id="tune-criteria">
+            <option value="objective">Maximize win rate</option>
+            <option value="defensive">Maximize own towers surviving</option>
+            <option value="offensive">Maximize kills</option>
+            <option value="custom">Custom…</option>
+          </select>
+        </div>
+        <div class="assignment-row" id="tune-custom-row" style="display: none">
+          <label>Custom criteria</label>
+          <input type="text" id="tune-custom-input" placeholder="Describe what success looks like" />
+        </div>
+        <button id="tune-generate-btn" class="primary">Generate Prompt</button>
+        <textarea id="tune-textarea" style="display: none"></textarea>
+        <div id="tune-actions" style="display: none">
+          <button id="tune-close-btn">Close</button>
+          <button id="tune-copy-btn">Copy</button>
+        </div>
+      </div>
+    </div>
+    <div id="editor-page">
+      <div id="palette">
+        <h2>Composites</h2>
+        <div data-category="composite"></div>
+        <h2>Conditions</h2>
+        <div data-category="condition"></div>
+        <h2>Actions</h2>
+        <div data-category="action"></div>
+      </div>
+      <div id="main">
+        <div id="toolbar">
+          <button id="tree-back-btn">← Back</button>
+          <span id="current-tree-name"></span>
+          <button id="save-tree-btn" class="primary">Save Tree</button>
+          <button id="simulate-btn">▶ Simulate</button>
+          <div class="spacer"></div>
+          <span id="status"></span>
+        </div>
+        <div id="editor-body">
+          <div id="canvas-wrap">
+            <button id="autolayout-btn">Autolayout</button>
+            <div id="canvas">
+              <svg id="wires"></svg>
+            </div>
+          </div>
+          <div id="sim-panel">
+            <div id="sim-toolbar">
+              <div class="sim-row">
+                <span id="sim-testing-label">Testing: —</span>
+              </div>
+              <div class="sim-row">
+                <span id="sim-target-label">Target: —</span>
+              </div>
+              <div class="sim-row">
+                <label>Stat profile</label>
+                <select id="sim-role-select"></select>
+              </div>
+              <div class="sim-row" id="sim-place-row"></div>
+              <div class="sim-row">
+                <button id="sim-team-ally" class="sim-team">Place as Ally</button>
+                <button id="sim-team-enemy" class="sim-team">Place as Enemy</button>
+                <div class="spacer"></div>
+                <button id="sim-remove-btn" class="danger">Remove Selected</button>
+                <button id="sim-clear-btn" class="danger">Clear Placed</button>
+                <button id="sim-stop-btn">■ Stop</button>
+              </div>
+            </div>
+            <div id="sim-canvas-wrap">
+              <canvas id="sim-canvas" width="360" height="480"></canvas>
+            </div>
+            <div id="sim-legend">
+              Click a unit button then click the field to place it. Drag a placed unit to move it, click it then "Remove Selected" to delete it. On the tree canvas: green = this node ran and succeeded this tick, amber = it ran but failed (no effect — no target, on cooldown, etc).
+            </div>
+          </div>
+          <div id="node-config-panel">
+            <div id="node-config-header">
+              <strong id="node-config-title">—</strong>
+              <button id="node-config-close-btn">✕</button>
+            </div>
+            <div id="node-config-description"></div>
+            <div id="node-config-fields"></div>
+            <div id="node-config-empty" style="display: none">This node has no configurable parameters.</div>
+          </div>
+        </div>
+      </div>
     </div>
     <script type="module" src="editorMain.js"></script>
   </body>

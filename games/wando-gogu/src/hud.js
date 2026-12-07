@@ -102,8 +102,8 @@ export function createHud(container) {
     'position:absolute;inset:0;pointer-events:none;font-family:sans-serif;color:#fff;user-select:none'
   container.appendChild(root)
 
-  // Crosshair — fixed at screen center, marking exactly where manual fire's
-  // straight-ahead raycast points (see ai.js's findForwardTarget).
+  // Crosshair — fixed at screen center, marking the line manual fire's
+  // bolts actually fly along (see ai.js's playerFireLine/manualAttack).
   const crosshair = document.createElement('div')
   crosshair.style.cssText =
     'position:absolute;left:50%;top:50%;width:24px;height:24px;transform:translate(-50%,-50%)'
@@ -121,6 +121,21 @@ export function createHud(container) {
   const scannerLayer = document.createElement('div')
   scannerLayer.style.cssText = 'position:absolute;inset:0;overflow:hidden;pointer-events:none'
   root.appendChild(scannerLayer)
+
+  // Lead indicator (main.js's computeLeadIndicator): a small ring where to
+  // aim so a bolt meets the nearest moving enemy, tethered to that enemy by
+  // a faint line. Hollow while the crosshair is off the lead, filled once a
+  // shot fired now would connect. Deliberately small and dim so it reads as
+  // a hint, not a lock-on.
+  const LEAD_COLOR = '#7dffb0'
+  const leadLayer = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  leadLayer.setAttribute('style', 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;display:none')
+  leadLayer.innerHTML =
+    `<line data-tether stroke="${LEAD_COLOR}" stroke-width="1" stroke-dasharray="3 3" opacity="0.45"/>` +
+    `<circle data-pip r="6" fill="none" stroke="${LEAD_COLOR}" stroke-width="1.5" opacity="0.85" style="filter:drop-shadow(0 0 1.5px #000)"/>`
+  const leadTether = leadLayer.querySelector('[data-tether]')
+  const leadPip = leadLayer.querySelector('[data-pip]')
+  root.appendChild(leadLayer)
   const scannerPool = []
   const SCANNER_ARM = 'position:absolute;top:0;bottom:0;width:30%;border:2px solid currentColor;'
   function getScannerMark(i) {
@@ -359,59 +374,79 @@ export function createHud(container) {
   // this whole branch is dead code there and nothing here ships to players.
   let debugButton = null
   let debugPanel = null
-  let reloadAiButton = null
+  let refreshDataButton = null
+  let setDevItemActive = () => {}
   if (import.meta.env.DEV) {
+    // One round, solid button (same look as the game's own circular
+    // controls) opens a solid panel of identical full-width items.
+    const DEV_ACCENT = '#9b6bff'
     const devMenuButton = document.createElement('button')
-    devMenuButton.textContent = '⚙ Dev'
+    devMenuButton.textContent = '⚙'
+    devMenuButton.title = 'Dev tools'
+    devMenuButton.setAttribute('aria-label', 'Dev tools')
+    devMenuButton.setAttribute('aria-expanded', 'false')
+    devMenuButton.dataset.devMenuButton = ''
     devMenuButton.style.cssText =
-      'position:absolute;top:52px;right:10px;font-size:11px;color:#9b6bff;background:none;' +
-      'border:1px solid #9b6bff;border-radius:4px;padding:2px 6px;pointer-events:auto;cursor:pointer'
+      'position:absolute;top:56px;right:10px;width:44px;height:44px;border-radius:50%;' +
+      `background:#1a2230;border:2px solid ${DEV_ACCENT};color:${DEV_ACCENT};font-size:22px;line-height:1;` +
+      'display:flex;align-items:center;justify-content:center;padding:0;' +
+      'box-shadow:0 2px 6px rgba(0,0,0,0.5);pointer-events:auto;cursor:pointer;z-index:20'
     root.appendChild(devMenuButton)
 
     const devMenu = document.createElement('div')
     devMenu.style.cssText =
-      'position:absolute;top:74px;right:10px;display:none;flex-direction:column;gap:4px;' +
-      'background:rgba(10,15,23,0.92);border:1px solid #3a4356;border-radius:6px;padding:6px;pointer-events:auto'
+      'position:absolute;top:108px;right:10px;display:none;flex-direction:column;gap:6px;min-width:190px;' +
+      `background:#1a2230;border:2px solid ${DEV_ACCENT};border-radius:10px;padding:8px;` +
+      'box-shadow:0 4px 12px rgba(0,0,0,0.5);pointer-events:auto;z-index:20'
     root.appendChild(devMenu)
 
-    devMenuButton.addEventListener('click', () => {
-      devMenu.style.display = devMenu.style.display === 'none' ? 'flex' : 'none'
-    })
+    const setMenuOpen = (open) => {
+      devMenu.style.display = open ? 'flex' : 'none'
+      devMenuButton.setAttribute('aria-expanded', String(open))
+      devMenuButton.style.background = open ? DEV_ACCENT : '#1a2230'
+      devMenuButton.style.color = open ? '#1a2230' : DEV_ACCENT
+    }
+    devMenuButton.addEventListener('click', () => setMenuOpen(devMenu.style.display === 'none'))
 
-    // Dev-only link to the AI decision-tree editor (editor.html), which now
-    // also hosts tree inspection/testing itself (its Simulate mode).
-    const editorLink = document.createElement('a')
-    editorLink.textContent = '✎ AI Editor'
-    editorLink.href = './editor.html'
-    editorLink.target = '_blank'
-    editorLink.rel = 'noopener'
-    editorLink.style.cssText = 'font-size:11px;color:#9b6bff;text-decoration:underline;white-space:nowrap'
-    devMenu.appendChild(editorLink)
+    // Every menu entry is the same kind of element with the same style, so
+    // links and toggles look identical. `setDevItemActive` lights one up
+    // (AI Debug while debug mode is on).
+    const DEV_ITEM_STYLE =
+      'display:block;width:100%;text-align:left;font-family:inherit;font-size:13px;color:#e8ecf1;' +
+      'background:#232d40;border:1px solid #3a4356;border-radius:6px;padding:8px 12px;' +
+      'cursor:pointer;white-space:nowrap'
+    const makeDevItem = (label, onClick) => {
+      const item = document.createElement('button')
+      item.textContent = label
+      item.style.cssText = DEV_ITEM_STYLE
+      item.addEventListener('mouseenter', () => (item.style.borderColor = DEV_ACCENT))
+      item.addEventListener('mouseleave', () => (item.style.borderColor = item.dataset.active ? DEV_ACCENT : '#3a4356'))
+      if (onClick) item.addEventListener('click', onClick)
+      devMenu.appendChild(item)
+      return item
+    }
+    setDevItemActive = (item, active) => {
+      if (active) item.dataset.active = '1'
+      else delete item.dataset.active
+      item.style.background = active ? DEV_ACCENT : '#232d40'
+      item.style.borderColor = active ? DEV_ACCENT : '#3a4356'
+      item.style.color = active ? '#11161f' : '#e8ecf1'
+    }
 
-    // Dev-only in-game AI debug mode (main.js) — click any mob/tower/hero
-    // in the live match to watch its decision tree evaluate, node by node,
-    // against the real running World state (not a Simulate-mode sandbox —
-    // for diagnosing something that only shows up with the real spawner,
-    // real wave timing, every other unit acting at once, etc.).
-    debugButton = document.createElement('button')
-    debugButton.textContent = '🔍 AI Debug'
-    debugButton.style.cssText =
-      'font-size:11px;color:#9b6bff;background:none;border:1px solid #9b6bff;border-radius:4px;' +
-      'padding:2px 6px;cursor:pointer;white-space:nowrap'
-    devMenu.appendChild(debugButton)
+    // The AI decision-tree editor (editor.html), in a new tab.
+    makeDevItem('📝  Game Data Editor', () => window.open('./editor.html', '_blank', 'noopener'))
 
-    // Dev-only live refetch of the tree JSON files from editor.html's
-    // dev-server API (main.js wires this to World.reloadTrees) — those
-    // writes are deliberately excluded from Vite's watcher (see
-    // vite.config.js) so saving from the editor never auto-reloads this
-    // tab's own match; this is the manual way to pull a saved tree in
-    // without losing the running match.
-    reloadAiButton = document.createElement('button')
-    reloadAiButton.textContent = '⟳ Reload AI'
-    reloadAiButton.style.cssText =
-      'font-size:11px;color:#9b6bff;background:none;border:1px solid #9b6bff;border-radius:4px;' +
-      'padding:2px 6px;cursor:pointer;white-space:nowrap'
-    devMenu.appendChild(reloadAiButton)
+    // In-game AI debug mode (main.js) — click any mob/tower/hero in the
+    // live match to watch its decision tree evaluate, node by node,
+    // against the real running World state.
+    debugButton = makeDevItem('🔍  AI Debug')
+
+    // Live refetch of every dev-editable JSON (AI trees + assignments,
+    // model assignments) from the dev-server API (main.js wires this to
+    // World.reloadGameData) — those writes are deliberately excluded from
+    // Vite's watcher (see vite.config.js), so this is the manual way to
+    // pull a saved change in without losing the running match.
+    refreshDataButton = makeDevItem('🔄  Refresh Game Data')
 
     debugPanel = document.createElement('div')
     // z-index pinned above every other HUD layer (nothing else in this file
@@ -992,7 +1027,8 @@ export function createHud(container) {
     shieldButton: shield.button,
     restartButton: restartBtn,
     debugButton,
-    reloadAiButton,
+    setDevItemActive,
+    refreshDataButton,
     setDebugPanelVisible(visible) {
       if (debugPanel) debugPanel.style.display = visible ? 'block' : 'none'
     },
@@ -1023,7 +1059,7 @@ export function createHud(container) {
         html += '</div>'
         return html
       }
-      const header = `<div style="font-weight:bold;margin-bottom:4px">${unit.kind}${unit.isAce ? ' (ace)' : ''} — ${Math.round(unit.hp)}/${unit.maxHp} hp${unit.alive ? '' : ' (dead)'}</div>`
+      const header = `<div style="font-weight:bold;margin-bottom:4px">${unit.kind}${unit.aiTreeKey === 'ace' ? ' (ace)' : ''} — ${Math.round(unit.hp)}/${unit.maxHp} hp${unit.alive ? '' : ' (dead)'}</div>`
       debugPanel.innerHTML = header + (treeRoot ? renderNode(treeRoot) : '<div style="color:#8fa0b8">No tree assigned.</div>')
     },
     // `baseMaxHp` (Hero.baseMaxHp — her level-1/no-modules max) defaults to
@@ -1304,6 +1340,23 @@ export function createHud(container) {
         el._label.textContent = label || ''
       }
       for (let i = marks.length; i < scannerPool.length; i++) scannerPool[i].style.display = 'none'
+    },
+    // lead: { tx, ty, lx, ly, onTarget } in CSS px (target center, lead
+    // point), or null to hide.
+    setLeadIndicator(lead) {
+      if (!lead) {
+        leadLayer.style.display = 'none'
+        return
+      }
+      leadLayer.style.display = 'block'
+      leadTether.setAttribute('x1', lead.tx)
+      leadTether.setAttribute('y1', lead.ty)
+      leadTether.setAttribute('x2', lead.lx)
+      leadTether.setAttribute('y2', lead.ly)
+      leadPip.setAttribute('cx', lead.lx)
+      leadPip.setAttribute('cy', lead.ly)
+      leadPip.setAttribute('fill', lead.onTarget ? LEAD_COLOR : 'none')
+      leadPip.setAttribute('fill-opacity', lead.onTarget ? '0.55' : '0')
     },
     setGold(amount) {
       goldText.textContent = `\u{1F4B0} ${amount}`

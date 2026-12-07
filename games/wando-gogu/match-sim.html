@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Wando &amp; Gogu — Match Sim</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #11161f;
+        --surface: #161c28;
+        --surface-2: #1c2433;
+        --border: #2a3344;
+        --text: #e8ecf1;
+        --text-2: #8fa0b8;
+        /* Team series colors — categorical slots 1 and 2, validated against
+           --surface (dataviz validate_palette.js, dark mode: all checks pass). */
+        --ally: #338ced;
+        --enemy: #e76624;
+        --draw: #5b6577;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: system-ui, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        font-size: 14px;
+      }
+      a {
+        color: #5ad1ff;
+      }
+      button {
+        font-family: inherit;
+        font-size: 14px;
+        cursor: pointer;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        color: var(--text);
+        border-radius: 8px;
+        padding: 8px 14px;
+      }
+      button.primary {
+        background: #3a7bd5;
+        border-color: #3a7bd5;
+        font-weight: 600;
+      }
+      button.danger {
+        background: #a83a3a;
+        border-color: #a83a3a;
+      }
+      button.small {
+        font-size: 12px;
+        padding: 3px 8px;
+        border-radius: 6px;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      input[type='number'] {
+        font-family: inherit;
+        font-size: 15px;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        color: var(--text);
+        border-radius: 8px;
+        padding: 8px 10px;
+        width: 100%;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding: 14px 24px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface);
+      }
+      header h1 {
+        margin: 0;
+        font-size: 20px;
+      }
+      header .sub {
+        color: var(--text-2);
+        font-size: 13px;
+      }
+      main {
+        display: grid;
+        grid-template-columns: minmax(420px, 520px) 1fr;
+        gap: 24px;
+        padding: 24px;
+        align-items: start;
+      }
+      @media (max-width: 1000px) {
+        main {
+          grid-template-columns: 1fr;
+        }
+      }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 18px;
+      }
+      .card + .card {
+        margin-top: 16px;
+      }
+      .card h2 {
+        margin: 0 0 4px;
+        font-size: 16px;
+      }
+      .card .hint {
+        color: var(--text-2);
+        font-size: 12px;
+        margin-bottom: 12px;
+        line-height: 1.5;
+      }
+
+      /* --- Form ------------------------------------------------------- */
+      .slot-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+      }
+      .side-col h3 {
+        margin: 0 0 6px;
+        font-size: 13px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .swatch {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 3px;
+      }
+      .tree-list {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .tree-option {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 10px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--surface-2);
+        cursor: pointer;
+        user-select: none;
+        font-size: 13px;
+      }
+      .tree-option:hover {
+        border-color: #3d4a60;
+      }
+      .tree-option input {
+        width: 16px;
+        height: 16px;
+        margin: 0;
+        flex: none;
+      }
+      .tree-option .order {
+        margin-left: auto;
+        color: var(--text-2);
+        font-size: 11px;
+      }
+      .tree-option.checked {
+        border-color: #3a7bd5;
+      }
+      .slot-actions {
+        display: flex;
+        gap: 6px;
+        margin-top: 8px;
+      }
+      .settings-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px 16px;
+      }
+      .field label {
+        display: block;
+        font-size: 12px;
+        color: var(--text-2);
+        margin-bottom: 4px;
+      }
+      .check-field {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        grid-column: 1 / -1;
+        font-size: 13px;
+      }
+      .run-bar {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        margin-top: 16px;
+      }
+      .run-bar button {
+        flex: 1;
+        padding: 12px;
+        font-size: 15px;
+      }
+      #status {
+        color: var(--text-2);
+        font-size: 13px;
+        margin-top: 10px;
+        min-height: 1.2em;
+      }
+      .progress {
+        height: 6px;
+        border-radius: 3px;
+        background: var(--surface-2);
+        overflow: hidden;
+        margin-top: 8px;
+      }
+      .progress > div {
+        height: 100%;
+        width: 0;
+        background: #3a7bd5;
+        transition: width 0.15s;
+      }
+
+      /* --- Results ---------------------------------------------------- */
+      #empty-state {
+        color: var(--text-2);
+        text-align: center;
+        padding: 60px 20px;
+      }
+      .tiles {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 12px;
+      }
+      .tile {
+        background: var(--surface-2);
+        border-radius: 10px;
+        padding: 12px 14px;
+      }
+      .tile .label {
+        font-size: 12px;
+        color: var(--text-2);
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .tile .value {
+        font-size: 26px;
+        font-weight: 600;
+        margin-top: 4px;
+        font-variant-numeric: tabular-nums;
+      }
+      .tile .detail {
+        font-size: 12px;
+        color: var(--text-2);
+      }
+      .split-bar {
+        display: flex;
+        gap: 2px;
+        height: 14px;
+        margin-top: 14px;
+      }
+      .split-bar > div {
+        height: 100%;
+      }
+      .split-bar > div:first-child {
+        border-radius: 4px 0 0 4px;
+      }
+      .split-bar > div:last-child {
+        border-radius: 0 4px 4px 0;
+      }
+      .split-bar > div:only-child {
+        border-radius: 4px;
+      }
+      .legend {
+        display: flex;
+        gap: 14px;
+        font-size: 12px;
+        color: var(--text-2);
+        margin: 8px 0 12px;
+        flex-wrap: wrap;
+      }
+      .legend span {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .bar-chart {
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        column-gap: 12px;
+        row-gap: 10px;
+        align-items: center;
+      }
+      .bar-chart .row-label {
+        font-size: 13px;
+        text-align: right;
+        color: var(--text);
+      }
+      .bar-chart .row-label .meta {
+        display: block;
+        color: var(--text-2);
+        font-size: 11px;
+      }
+      .bar-group {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .bar-line {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 14px;
+      }
+      .bar {
+        height: 10px;
+        min-width: 2px;
+        border-radius: 0 4px 4px 0;
+        transition: width 0.2s;
+      }
+      .bar-line:hover .bar {
+        filter: brightness(1.2);
+      }
+      .bar-value {
+        font-size: 11px;
+        color: var(--text-2);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .axis-note {
+        font-size: 11px;
+        color: var(--text-2);
+        margin-top: 10px;
+      }
+      .multiples {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 16px;
+      }
+      .multiples h3 {
+        font-size: 13px;
+        margin: 0 0 8px;
+        font-weight: 500;
+      }
+      details {
+        margin-top: 12px;
+        font-size: 12px;
+      }
+      details summary {
+        cursor: pointer;
+        color: var(--text-2);
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        margin-top: 8px;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+      th,
+      td {
+        text-align: right;
+        padding: 5px 8px;
+        border-bottom: 1px solid var(--border);
+      }
+      th:first-child,
+      td:first-child {
+        text-align: left;
+      }
+      th {
+        color: var(--text-2);
+        font-weight: 500;
+      }
+      .table-scroll {
+        max-height: 320px;
+        overflow: auto;
+      }
+      #tooltip {
+        position: fixed;
+        pointer-events: none;
+        background: #0b0f16;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 8px 10px;
+        font-size: 12px;
+        line-height: 1.5;
+        display: none;
+        z-index: 100;
+        max-width: 280px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>🏟 Match Sim</h1>
+        <div class="sub">
+          Full headless matches: both bases, every tower, both sides' mob waves, 3 AI heroes per side. Nothing is rendered.
+        </div>
+      </div>
+      <div style="margin-left: auto; display: flex; gap: 14px; font-size: 13px">
+        <a href="./editor.html">← AI Editor</a>
+        <a href="./ai-tuning.html">AI Tuning</a>
+      </div>
+    </header>
+    <main>
+      <section>
+        <div id="slot-cards"></div>
+        <div class="card">
+          <h2>Match settings</h2>
+          <div class="hint">A full map rarely ends inside the time cap. Use the smaller map to get real win rates.</div>
+          <div class="settings-grid">
+            <div class="field">
+              <label for="matches">Matches to run</label>
+              <input type="number" id="matches" value="20" min="1" max="500" />
+            </div>
+            <div class="field">
+              <label for="max-duration">Time cap per match (sim seconds)</label>
+              <input type="number" id="max-duration" value="180" min="10" max="3600" />
+            </div>
+            <label class="check-field"><input type="checkbox" id="single-lane" /> Small map: center lane only, one unguarded tower per side</label>
+            <div class="field">
+              <label for="tower-hp">Tower HP (blank = normal)</label>
+              <input type="number" id="tower-hp" min="1" placeholder="default" />
+            </div>
+            <div class="field">
+              <label for="base-hp">Base HP (blank = normal)</label>
+              <input type="number" id="base-hp" min="1" placeholder="default" />
+            </div>
+          </div>
+          <div class="run-bar">
+            <button id="run-btn" class="primary">▶ Run matches</button>
+            <button id="stop-btn" class="danger" style="display: none">■ Stop</button>
+          </div>
+          <div class="progress"><div id="progress-fill"></div></div>
+          <div id="status"></div>
+        </div>
+      </section>
+      <section id="results">
+        <div class="card" id="empty-state">Pick trees for each side and press <b>Run matches</b>. Results and charts appear here and update live while matches run.</div>
+      </section>
+    </main>
+    <div id="tooltip"></div>
+    <script type="module" src="./matchSimMain.js"></script>
+  </body>
+</html>

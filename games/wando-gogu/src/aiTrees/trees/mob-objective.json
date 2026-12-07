@@ -1,0 +1,104 @@
+{
+  "id": "mob-objective",
+  "name": "Mob — Objective",
+  "root": {
+    "id": "ROOT",
+    "type": "all",
+    "params": {},
+    "children": [
+      {
+        "id": "sel-move",
+        "type": "selector",
+        "params": {},
+        "children": [
+          {
+            "id": "siege-tower-seq",
+            "type": "sequence",
+            "params": {},
+            "children": [
+              {
+                "id": "siege-tower-move",
+                "type": "action",
+                "params": {
+                  "radiusMode": "unlimited",
+                  "unitType": "tower",
+                  "attackingKind": "any",
+                  "hpBelowPct": "100",
+                  "orbit": "true",
+                  "orbitDistanceFrac": 0.6,
+                  "steerGain": 2.5
+                },
+                "block": "move"
+              },
+              {
+                "id": "siege-tower-ht",
+                "type": "condition",
+                "params": {},
+                "block": "has-target"
+              }
+            ]
+          },
+          {
+            "id": "siege-base-seq",
+            "type": "sequence",
+            "params": {},
+            "children": [
+              {
+                "id": "siege-base-move",
+                "type": "action",
+                "params": {
+                  "radiusMode": "unlimited",
+                  "unitType": "base",
+                  "attackingKind": "any",
+                  "hpBelowPct": "100",
+                  "orbit": "true",
+                  "orbitDistanceFrac": 0.6,
+                  "steerGain": 2.5
+                },
+                "block": "move"
+              },
+              {
+                "id": "siege-base-ht",
+                "type": "condition",
+                "params": {},
+                "block": "has-target"
+              }
+            ]
+          },
+          {
+            "id": "move-fallback",
+            "type": "action",
+            "params": {
+              "radiusMode": "unlimited",
+              "unitType": "any",
+              "attackingKind": "any",
+              "hpBelowPct": "100",
+              "orbit": "true",
+              "orbitDistanceFrac": 0.6,
+              "steerGain": 2.5
+            },
+            "block": "move"
+          }
+        ]
+      },
+      {
+        "id": "sel-attack",
+        "type": "selector",
+        "params": {},
+        "children": [
+          {
+            "id": "atk-0",
+            "type": "action",
+            "params": {
+              "radiusMode": "withinAttackRange",
+              "unitType": "any",
+              "attackingKind": "any",
+              "hpBelowPct": "100"
+            },
+            "block": "attack"
+          }
+        ]
+      }
+    ]
+  }
+}

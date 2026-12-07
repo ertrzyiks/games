@@ -1,0 +1,2199 @@
+{
+  "version": 1,
+  "rounds": [
+    {
+      "round": 1,
+      "title": "Round 1: 20 broad concepts",
+      "goal": "Explore distinct playstyles; you pick the promising ones for refinement."
+    }
+  ],
+  "sets": [
+    {
+      "id": "baseline",
+      "round": 0,
+      "number": 0,
+      "baseline": true,
+      "name": "Current kit",
+      "ship": "any",
+      "tagline": "What every ship has today: rocket, turbo, shield.",
+      "playstyle": "One generic kit shared by all three ships. Each piece works on its own; there is little reason to use them in a particular order.",
+      "loop": "Rocket a cluster, turbo in or out, shield when focused.",
+      "abilities": [
+        {
+          "name": "Rocket",
+          "icon": "🚀",
+          "role": "Damage",
+          "cooldownS": 8,
+          "summary": "Slow homing-free rocket that explodes on contact or proximity.",
+          "details": "Flies straight at 26 u/s along the aim ray and detonates within 1.5 u of anything.",
+          "numbers": "90 damage, 8 u radius",
+          "tiers": [
+            "Cooldown x0.8",
+            "Cooldown x0.6"
+          ],
+          "botUse": "Fires at clustered mobs or a hero in range."
+        },
+        {
+          "name": "Turbo",
+          "icon": "⚡",
+          "role": "Mobility",
+          "cooldownS": 10,
+          "summary": "Short speed boost.",
+          "details": "Multiplies flight speed for a few seconds.",
+          "numbers": "x1.8 speed for 3 s",
+          "tiers": [
+            "Cooldown x0.8",
+            "Cooldown x0.6"
+          ],
+          "botUse": "Used to close distance or escape at low HP."
+        },
+        {
+          "name": "Shield",
+          "icon": "🛡",
+          "role": "Defense",
+          "cooldownS": 12,
+          "summary": "Temporary damage reduction.",
+          "details": "Halves incoming damage while active.",
+          "numbers": "-50% damage for 3 s",
+          "tiers": [
+            "Cooldown x0.8",
+            "Cooldown x0.6"
+          ],
+          "botUse": "Popped when taking focused fire."
+        }
+      ],
+      "combos": [],
+      "signature": null,
+      "strengths": [
+        "Simple, readable"
+      ],
+      "weaknesses": [
+        "No synergy between abilities",
+        "Identical across ships, so ship choice is only stats"
+      ],
+      "counterplay": "Bait the shield, then burst after it drops.",
+      "complexity": "Existing",
+      "newSystems": []
+    },
+    {
+      "id": "r1-01",
+      "round": 1,
+      "number": 1,
+      "name": "Railwright",
+      "tagline": "Stop, charge, and drill a hole through the whole lane.",
+      "ship": "drone",
+      "playstyle": "A precision sniper. You trade the ship's constant motion for a few seconds of stillness and land one huge piercing shot. Rewards reading enemy movement and picking the moment to commit.",
+      "loop": "Spot targets, anchor in a safe spot, charge the lance through a line of enemies, release the anchor and reposition.",
+      "abilities": [
+        {
+          "name": "Gauss Lance",
+          "icon": "🔩",
+          "role": "Damage",
+          "cooldownS": 9,
+          "summary": "Hold to charge a hypersonic slug, release to fire a beam-straight piercing shot.",
+          "details": "Charges up to 1.5 s. Pierces every unit along the line out to 110 u (beyond normal gun range). Damage scales with charge. Uncharged tap still fires a weak slug.",
+          "numbers": "40 to 160 damage by charge, 110 u range, pierces all",
+          "tiers": [
+            "Max damage 200, charge 1.2 s",
+            "Pierced kills refund 2 s cooldown each"
+          ],
+          "botUse": "Fires when 3+ enemies line up along its heading, or at a hero below 160 HP."
+        },
+        {
+          "name": "Inertial Anchor",
+          "icon": "⚓",
+          "role": "Stance",
+          "cooldownS": 12,
+          "summary": "Cancel forward flight and hover in place as a stable gun platform.",
+          "details": "Ship stops dead (overrides constant flight) for up to 4 s, can still turn and aim. Frontal armor plates deploy: frontal damage reduced. Re-press to release early with a small forward kick.",
+          "numbers": "Hover up to 4 s, -40% frontal damage, turn rate x1.5",
+          "tiers": [
+            "Hover up to 6 s",
+            "Releasing gives a 1.5 s x1.6 speed kick"
+          ],
+          "botUse": "Anchors behind its own tower when an enemy hero is 60-100 u away."
+        },
+        {
+          "name": "Spotter Drone",
+          "icon": "🛰",
+          "role": "Utility",
+          "cooldownS": 14,
+          "summary": "Launch a recon drone that marks everything near where it lands.",
+          "details": "Lobbed 50 u ahead, hovers for 6 s. Enemies within 25 u of it are marked: visible through terrain, a lead-indicator shows where to aim, and they take extra damage.",
+          "numbers": "Mark radius 25 u, 6 s, marked take +20% damage",
+          "tiers": [
+            "Mark lasts 9 s",
+            "Marked enemies also show their HP and ability cooldowns"
+          ],
+          "botUse": "Drops it on the lane where most enemies are."
+        }
+      ],
+      "combos": [
+        {
+          "abilities": [
+            1,
+            2
+          ],
+          "name": "Dead-Steady",
+          "effect": "Charging while anchored is 40% faster and the lance gains +25% damage: a stable platform makes the shot cleaner."
+        },
+        {
+          "abilities": [
+            1,
+            3
+          ],
+          "name": "Ricochet Telemetry",
+          "effect": "A lance that hits a marked target bounces to the next marked target within 30 u, once per marked target."
+        },
+        {
+          "abilities": [
+            2,
+            3
+          ],
+          "name": "Overwatch Nest",
+          "effect": "While anchored inside your own spotter radius, the drone also marks enemies shooting at you, so flankers are revealed."
+        }
+      ],
+      "signature": {
+        "abilities": [
+          1,
+          2,
+          3
+        ],
+        "name": "Kill Corridor",
+        "effect": "Drone over a mob wave, anchor at max range, fully charged lance ricochets through every marked unit. Clears a wave and tags the hero behind it in one shot."
+      },
+      "strengths": [
+        "Huge burst at long range",
+        "Best wave clear per cooldown if lined up",
+        "Rewards skill expression"
+      ],
+      "weaknesses": [
+        "Stationary while anchored, so divers punish it",
+        "Weak when enemies spread out",
+        "Low sustained damage between lances"
+      ],
+      "counterplay": "Approach from the flank instead of down the lane, and force the sniper to release the anchor before the charge completes.",
+      "complexity": "Medium",
+      "newSystems": [
+        "Hold-to-charge input",
+        "Hover state that overrides forced flight",
+        "Mark status with damage multiplier and through-terrain outline"
+      ]
+    },
+    {
+      "id": "r1-02",
+      "round": 1,
+      "number": 2,
+      "name": "Hardlight Bastion",
+      "tagline": "Soak it, store it, give it all back at once.",
+      "ship": "armor",
+      "playstyle": "A brawler tank that converts punishment into power. The more the enemy commits to you, the bigger your counter-punch. Timing the release is the whole skill.",
+      "loop": "Throw up a wall, bank the damage you take, then discharge it into whoever overcommitted.",
+      "abilities": [
+        {
+          "name": "Hardlight Wall",
+          "icon": "🧱",
+          "role": "Defense",
+          "cooldownS": 12,
+          "summary": "Project a solid energy barrier in front of the ship.",
+          "details": "A 14 u wide, 6 s wall appears 6 u ahead, perpendicular to your heading. Blocks all enemy projectiles and stops mobs. Your own shots pass through.",
+          "numbers": "14 u wide, 6 s, 400 HP before collapse",
+          "tiers": [
+            "Wall HP 600",
+            "Wall curves into a half-dome around you"
+          ],
+          "botUse": "Placed between itself and a tower it is attacking, or in front of its own wounded tower."
+        },
+        {
+          "name": "Capacitor Bank",
+          "icon": "🔋",
+          "role": "Defense",
+          "cooldownS": 14,
+          "summary": "For a few seconds, most damage you take is stored as charge instead of hurting you.",
+          "details": "For 4 s, 50% of incoming damage is negated and the negated amount is stored as charge (decays after 8 s if unused). Hull glows brighter with charge.",
+          "numbers": "4 s, -50% damage, stores up to 250 charge",
+          "tiers": [
+            "Store up to 350, decay after 12 s",
+            "Charge also adds +1% fire rate per 10 stored"
+          ],
+          "botUse": "Activates when 2+ enemies target it."
+        },
+        {
+          "name": "Discharge Nova",
+          "icon": "💥",
+          "role": "Damage",
+          "cooldownS": 10,
+          "summary": "Release stored charge as a radial shockwave.",
+          "details": "Pulse around the ship, 16 u radius. Base damage plus all banked charge, then charge resets. Knocks small units back.",
+          "numbers": "60 base + stored charge, 16 u radius",
+          "tiers": [
+            "Radius 20 u",
+            "Also stuns mobs 1 s and slows heroes 40% for 2 s"
+          ],
+          "botUse": "Fires when charge is above 120 and 2+ enemies are within 16 u."
+        }
+      ],
+      "combos": [
+        {
+          "abilities": [
+            1,
+            2
+          ],
+          "name": "Feedback Plating",
+          "effect": "Projectiles that hit the Hardlight Wall also feed your Capacitor at 50% rate, so the wall charges you while protecting you."
+        },
+        {
+          "abilities": [
+            2,
+            3
+          ],
+          "name": "Full Discharge",
+          "effect": "Nova fired while the Capacitor is still active deals x1.5 stored charge but ends the bank early."
+        },
+        {
+          "abilities": [
+            1,
+            3
+          ],
+          "name": "Shrapnel Collapse",
+          "effect": "Nova touching your own wall shatters it into fragments that fly outward, adding 40 damage in a cone behind the wall."
+        }
+      ],
+      "signature": {
+        "abilities": [
+          1,
+          2,
+          3
+        ],
+        "name": "Iron Turnabout",
+        "effect": "Wall up between you and a tower, bank while the hero and mobs pile on, then Nova through the wall: shrapnel plus a fully charged pulse wipes the dive."
+      },
+      "strengths": [
+        "Very hard to burst down",
+        "Punishes enemies that focus you",
+        "Great at holding a lane"
+      ],
+      "weaknesses": [
+        "Low damage if enemies ignore you",
+        "Short reach",
+        "Charge decays, so it needs action"
+      ],
+      "counterplay": "Do not hit it during the bank; disengage, wait for the charge to decay, then re-engage.",
+      "complexity": "Medium",
+      "newSystems": [
+        "Placeable barrier entity that blocks projectiles",
+        "Damage-to-resource conversion",
+        "Radial damage scaled by a resource"
+      ]
+    },
+    {
+      "id": "r1-03",
+      "round": 1,
+      "number": 3,
+      "name": "Hornet Carrier",
+      "tagline": "A cloud of micro-drones you spend like ammunition.",
+      "ship": "drone",
+      "playstyle": "A resource-management pilot. Your drones are a shared pool: send them hunting, keep them as an escort shield, or throw them away as smart bombs. Every choice costs the other options.",
+      "loop": "Launch hornets to harass, pull them into orbit when threatened, spend them all as a kamikaze strike to finish a target.",
+      "abilities": [
+        {
+          "name": "Hornet Launch",
+          "icon": "🐝",
+          "role": "Summon",
+          "cooldownS": 10,
+          "summary": "Release 6 micro-drones that hunt the nearest enemies.",
+          "details": "Drones seek targets within 30 u of you and peck at them for 10 s, then return. Each drone has 12 HP and can be shot down. Max 6 drones alive.",
+          "numbers": "6 drones, 4 damage every 0.5 s each, 10 s",
+          "tiers": [
+            "8 drones",
+            "Drones prefer whatever you are shooting"
+          ],
+          "botUse": "Launches when any enemy is within 30 u."
+        },
+        {
+          "name": "Orbit Formation",
+          "icon": "🌀",
+          "role": "Defense",
+          "cooldownS": 8,
+          "summary": "Recall all drones into a tight orbit around the ship.",
+          "details": "For 5 s drones circle you and intercept incoming projectiles. Each interception destroys that drone. Rockets and tower shots count as one hit each.",
+          "numbers": "Intercepts 1 projectile per drone, 5 s",
+          "tiers": [
+            "Orbiting drones also shoot back at 50% rate",
+            "Lost drones rebuild 50% faster after orbit"
+          ],
+          "botUse": "Uses it when HP is below 50% and being targeted."
+        },
+        {
+          "name": "Kamikaze Protocol",
+          "icon": "🎯",
+          "role": "Damage",
+          "cooldownS": 12,
+          "summary": "All drones dive the current target and explode.",
+          "details": "Every alive drone flies to the target under the crosshair and detonates for splash damage. Drones are consumed; they rebuild at 1 per 2 s.",
+          "numbers": "35 damage per drone, 4 u splash each",
+          "tiers": [
+            "45 damage per drone",
+            "Each drone that kills something rebuilds instantly"
+          ],
+          "botUse": "Fires at a hero below 40% HP, or a tower when 6 drones are up."
+        }
+      ],
+      "combos": [
+        {
+          "abilities": [
+            1,
+            3
+          ],
+          "name": "Swarm Spike",
+          "effect": "Kamikaze within 2 s of launching deals +50% damage because drones are still at full speed."
+        },
+        {
+          "abilities": [
+            2,
+            3
+          ],
+          "name": "Point-Blank Burst",
+          "effect": "Kamikaze fired from orbit detonates all drones around you in a ring instead of at a target: anti-dive nuke."
+        },
+        {
+          "abilities": [
+            1,
+            2
+          ],
+          "name": "Hive Rotation",
+          "effect": "Launching drones from orbit gives them a 3 s shield, so they survive the trip into the fight."
+        }
+      ],
+      "signature": {
+        "abilities": [
+          1,
+          2,
+          3
+        ],
+        "name": "Bait and Swarm",
+        "effect": "Orbit to survive the enemy dive, Kamikaze point-blank when they commit, then Launch the rebuilt drones to chase down whoever fled."
+      },
+      "strengths": [
+        "Damage without aiming",
+        "Flexible between offense and defense",
+        "Strong against grouped heroes"
+      ],
+      "weaknesses": [
+        "Drones die to splash",
+        "Long rebuild after spending them all",
+        "Weak against towers without setup"
+      ],
+      "counterplay": "Kill drones with splash, or bait the Kamikaze with a decoy then punish the empty carrier.",
+      "complexity": "High",
+      "newSystems": [
+        "Drone entities with their own small AI",
+        "Projectile interception",
+        "Shared resource count UI"
+      ]
+    },
+    {
+      "id": "r1-04",
+      "round": 1,
+      "number": 4,
+      "name": "Phase Runner",
+      "tagline": "Slip through walls, enemies, and bullets like they are not there.",
+      "ship": "sleek",
+      "playstyle": "A slippery assassin that goes where others cannot. Phase through a mob wave, cut it to pieces on the way, and blink out before the tower lines up a shot.",
+      "loop": "Blink in with a decoy, phase through the pack with blades out, blink out.",
+      "abilities": [
+        {
+          "name": "Blink Drive",
+          "icon": "✨",
+          "role": "Mobility",
+          "cooldownS": 7,
+          "summary": "Instant short jump forward, leaving a decoy behind.",
+          "details": "Teleports 18 u along your heading. A holographic afterimage stays at the start point for 2 s and draws bot and tower targeting.",
+          "numbers": "18 u jump, 2 s decoy",
+          "tiers": [
+            "2 charges",
+            "Decoy explodes for 40 damage when it expires"
+          ],
+          "botUse": "Blinks onto a low-HP hero or away when below 30% HP."
+        },
+        {
+          "name": "Phase Shift",
+          "icon": "👻",
+          "role": "Defense",
+          "cooldownS": 12,
+          "summary": "Become intangible: no collisions, no damage taken.",
+          "details": "For 1.5 s you pass through units, terrain, and projectiles. You cannot shoot. Collision bounce is disabled.",
+          "numbers": "1.5 s intangible",
+          "tiers": [
+            "2 s",
+            "Exiting phase grants 1.5 s of +40% speed"
+          ],
+          "botUse": "Used to dodge a tower shot or a rocket in flight."
+        },
+        {
+          "name": "Slipstream Blades",
+          "icon": "🗡",
+          "role": "Damage",
+          "cooldownS": 10,
+          "summary": "Mono-filament edges on the wings: anything you fly close to gets cut.",
+          "details": "For 4 s, enemies within 3 u of your flight path take cutting damage and you do not bounce off them; you plough through.",
+          "numbers": "45 damage per pass, 4 s",
+          "tiers": [
+            "60 damage per pass",
+            "Each cut reduces Blink cooldown by 1 s"
+          ],
+          "botUse": "Activated when flying through a mob wave."
+        }
+      ],
+      "combos": [
+        {
+          "abilities": [
+            2,
+            3
+          ],
+          "name": "Ghost Edge",
+          "effect": "Blades work while phased: fly through a whole wave untouchable, cutting everything."
+        },
+        {
+          "abilities": [
+            1,
+            3
+          ],
+          "name": "Flash Cut",
+          "effect": "Blinking with blades active cuts everything along the teleport line."
+        },
+        {
+          "abilities": [
+            1,
+            2
+          ],
+          "name": "Double Exposure",
+          "effect": "Blinking out of phase leaves a decoy that copies phase, so enemies cannot tell which ship is real for 1 s."
+        }
+      ],
+      "signature": {
+        "abilities": [
+          1,
+          2,
+          3
+        ],
+        "name": "Lane Zipper",
+        "effect": "Blades on, phase into the wave, blink out the far side: three cuts per enemy in under two seconds and you exit behind them."
+      },
+      "strengths": [
+        "Nearly impossible to pin down",
+        "Excellent wave clear when flying through",
+        "Ignores terrain"
+      ],
+      "weaknesses": [
+        "Very fragile when abilities are down",
+        "Must fly close, so mistakes are lethal",
+        "Weak sustained ranged damage"
+      ],
+      "counterplay": "Hold fire until the phase ends, and stand near your tower so the exit is covered.",
+      "complexity": "Medium",
+      "newSystems": [
+        "Teleport with collision checks",
+        "Intangible state",
+        "Contact damage along flight path"
+      ]
+    },
+    {
+      "id": "r1-05",
+      "round": 1,
+      "number": 5,
+      "name": "Graviton Engineer",
+      "tagline": "Bend the battlefield: pull them together, then crush them.",
+      "ship": "armor",
+      "playstyle": "A controller who sets up kills by rearranging enemies. Pull a wave into a ball, slam heroes into each other, and lens your own shots for huge damage into the pile.",
+      "loop": "Drop a well to group enemies, fire through the lens, repulse the survivors into terrain.",
+      "abilities": [
+        {
+          "name": "Graviton Well",
+          "icon": "🌑",
+          "role": "Control",
+          "cooldownS": 12,
+          "summary": "Throw a micro-singularity that drags enemies to its center.",
+          "details": "Lands 40 u ahead and pulls enemies within 12 u toward its core for 3 s. Heroes are pulled at half strength. Projectiles near it curve inward.",
+          "numbers": "12 u radius, 3 s pull",
+          "tiers": [
+            "Radius 15 u",
+            "Collapses at the end for 60 damage"
+          ],
+          "botUse": "Throws it onto the densest enemy cluster."
+        },
+        {
+          "name": "Repulsor Burst",
+          "icon": "🫸",
+          "role": "Control",
+          "cooldownS": 8,
+          "summary": "Shove everything around you outward.",
+          "details": "Instant 14 u radial push. Enemies knocked into terrain, buildings, or each other take impact damage. Also deflects enemy projectiles away.",
+          "numbers": "14 u push, 30 impact damage on collision",
+          "tiers": [
+            "Impact damage 50",
+            "Pushed heroes are slowed 30% for 2 s"
+          ],
+          "botUse": "Used when 2+ enemies are within 10 u, or a rocket is incoming."
+        },
+        {
+          "name": "Kinetic Lens",
+          "icon": "🔍",
+          "role": "Buff",
+          "cooldownS": 14,
+          "summary": "Project a gravity lens ahead that accelerates your shots.",
+          "details": "A 6 u ring floats 20 u ahead for 6 s, following your aim. Your shots passing through it gain speed and damage.",
+          "numbers": "+60% shot damage, +50% shot speed, 6 s",
+          "tiers": [
+            "+80% damage",
+            "Shots through the lens also pierce one target"
+          ],
+          "botUse": "Activated when attacking a tower or a cluster."
+        }
+      ],
+      "combos": [
+        {
+          "abilities": [
+            1,
+            3
+          ],
+          "name": "Event Horizon",
+          "effect": "Shots fired through the lens into a Well split into 3 when they reach it, filling the pile."
+        },
+        {
+          "abilities": [
+            1,
+            2
+          ],
+          "name": "Slingshot",
+          "effect": "Repulsor fired near your own Well flings the pulled enemies out at double speed; heroes thrown into towers take tower-hit damage."
+        },
+        {
+          "abilities": [
+            2,
+            3
+          ],
+          "name": "Deflector Array",
+          "effect": "Projectiles you deflect with Repulsor pass through your lens and become yours, hitting enemies."
+        }
+      ],
+      "signature": {
+        "abilities": [
+          1,
+          2,
+          3
+        ],
+        "name": "Gravity Crush",
+        "effect": "Well the wave and its hero, lens your fire into the pile, then Repulsor the survivors into the nearest rock for impact damage."
+      },
+      "strengths": [
+        "Best area damage when set up",
+        "Strong peel for allies",
+        "Creative positioning plays"
+      ],
+      "weaknesses": [
+        "Needs setup time",
+        "Low burst on a lone hero",
+        "Lens is visible and telegraphs the attack"
+      ],
+      "counterplay": "Stay spread out and avoid fighting near terrain.",
+      "complexity": "High",
+      "newSystems": [
+        "Force fields that move units",
+        "Collision-impact damage",
+        "Projectile modifier zones"
+      ]
+    },
+    {
+      "id": "r1-06",
+      "round": 1,
+      "number": 6,
+      "name": "Thermal Cycle",
+      "tagline": "Run hot, vent hard, freeze, repeat.",
+      "ship": "drone",
+      "playstyle": "A rhythm pilot built around a heat gauge. Firing builds heat; heat fuels devastating vents; cryo resets the cycle and turns the next burst into a shatter. Played well, it never stops shooting.",
+      "loop": "Shoot to build heat, vent it as a plasma cone, flush with cryo to fire freely and freeze targets, shatter them.",
+      "abilities": [
+        {
+          "name": "Plasma Vent",
+          "icon": "🔥",
+          "role": "Damage",
+          "cooldownS": 6,
+          "summary": "Dump accumulated weapon heat as a cone of plasma.",
+          "details": "Short cone ahead (20 u, 40 degrees). Damage scales with current heat (0-100, built by firing). Empties the heat gauge. Leaves burning ground for 3 s.",
+          "numbers": "20 + 1.6 per heat damage, 20 u cone",
+          "tiers": [
+            "Cone 26 u",
+            "Burning ground lasts 5 s and slows"
+          ],
+          "botUse": "Vents when heat is above 70 and enemies are within 20 u."
+        },
+        {
+          "name": "Cryo Flush",
+          "icon": "❄",
+          "role": "Buff",
+          "cooldownS": 12,
+          "summary": "Flood the guns with coolant: no heat, faster fire, freezing rounds.",
+          "details": "For 4 s guns generate no heat and fire 60% faster. Each hit adds frost; 5 frost stacks freezes a mob for 1 s or slows a hero 50%.",
+          "numbers": "4 s, +60% fire rate, 5 stacks to freeze",
+          "tiers": [
+            "5 s",
+            "Freeze threshold 4 stacks"
+          ],
+          "botUse": "Activates when overheated and an enemy hero is in range."
+        },
+        {
+          "name": "Thermal Lance",
+          "icon": "🌡",
+          "role": "Damage",
+          "cooldownS": 10,
+          "summary": "Fire a dart that superheats a target from within.",
+          "details": "Hit target burns for 5 s. If it dies while burning it explodes, spreading the burn to everything within 8 u.",
+          "numbers": "60 burn damage over 5 s, 8 u spread",
+          "tiers": [
+            "80 burn damage",
+            "Spread burns can spread again once"
+          ],
+          "botUse": "Tags the target its team is focusing."
+        }
+      ],
+      "combos": [
+        {
+          "abilities": [
+            1,
+            2
+          ],
+          "name": "Thermal Shock",
+          "effect": "Venting on frozen or slowed targets shatters them for +100% vent damage."
+        },
+        {
+          "abilities": [
+            2,
+            3
+          ],
+          "name": "Cold Snap",
+          "effect": "Cryo hits on a burning target trigger an immediate small explosion and reset the burn."
+        },
+        {
+          "abilities": [
+            1,
+            3
+          ],
+          "name": "Wildfire",
+          "effect": "Vent cone ignites every burning target fully, detonating their burns instantly."
+        }
+      ],
+      "signature": {
+        "abilities": [
+          1,
+          2,
+          3
+        ],
+        "name": "Shatterpoint",
+        "effect": "Lance the wave leader, flush and freeze the pack, then vent into it: frozen shatter plus chained burn explosions."
+      },
+      "strengths": [
+        "Very high sustained damage",
+        "Skill ceiling in managing the gauge",
+        "Strong wave clear"
+      ],
+      "weaknesses": [
+        "Overheating locks your guns",
+        "Short range on the vent",
+        "Weak at long-range trades"
+      ],
+      "counterplay": "Kite at range to force it to overheat before it can close in.",
+      "complexity": "Medium",
+      "newSystems": [
+        "Heat gauge resource tied to firing",
+        "Status stacks (frost, burn)",
+        "Ground effect zones"
+      ]
+    },
+    {
+      "id": "r1-07",
+      "round": 1,
+      "number": 7,
+      "name": "Signal Saboteur",
+      "tagline": "Turn their machines against them.",
+      "ship": "sleek",
+      "playstyle": "An electronic-warfare specialist. Shut down defenses, hijack an enemy unit, and vanish from their sensors. Every enemy in this game is a machine, so they are all hackable.",
+      "loop": "EMP a tower, hack it, go dark while it shoots its friends.",
+      "abilities": [
+        {
+          "name": "EMP Burst",
+          "icon": "⚡",
+          "role": "Control",
+          "cooldownS": 12,
+          "summary": "Electromagnetic pulse that shuts down systems around you.",
+          "details": "16 u radius. Towers stop firing for 3 s, mobs are stunned 1.5 s, heroes have abilities locked for 2 s and their shots go wide.",
+          "numbers": "16 u radius, tower 3 s, mob 1.5 s, hero 2 s",
+          "tiers": [
+            "Radius 20 u",
+            "EMPed units take +25% damage while disabled"
+          ],
+          "botUse": "Fires when diving a tower or when 2 heroes are close."
+        },
+        {
+          "name": "Hijack Uplink",
+          "icon": "📡",
+          "role": "Control",
+          "cooldownS": 18,
+          "summary": "Take control of an enemy mob or disabled tower.",
+          "details": "Target must be within 30 u. A mob fights for you for 8 s. A tower can only be hijacked while EMPed, and then fires at its own side for 5 s.",
+          "numbers": "Mob 8 s, tower 5 s (needs EMP)",
+          "tiers": [
+            "Hijack 2 mobs at once",
+            "Hijacked mobs explode for 50 when it ends"
+          ],
+          "botUse": "Hijacks the strongest mob near an enemy tower."
+        },
+        {
+          "name": "Ghost Signature",
+          "icon": "🕶",
+          "role": "Stealth",
+          "cooldownS": 14,
+          "summary": "Jam all enemy sensors: you drop off their targeting.",
+          "details": "For 4 s towers cannot target you and bots lose their lock and must reacquire. Shooting does not break it, but taking damage reveals you for 0.5 s.",
+          "numbers": "4 s untargetable by towers and bot lock",
+          "tiers": [
+            "5 s",
+            "Leaving Ghost resets EMP cooldown by 4 s"
+          ],
+          "botUse": "Uses it to escape a tower or to approach a hero unseen."
+        }
+      ],
+      "combos": [
+        {
+          "abilities": [
+            1,
+            2
+          ],
+          "name": "Turncoat Turret",
+          "effect": "The only way to hijack a tower. A hijacked tower fires at the next tower in its lane first."
+        },
+        {
+          "abilities": [
+            2,
+            3
+          ],
+          "name": "Puppet Master",
+          "effect": "While Ghosted, your hijacked unit is what the enemy sees as the threat; bots target it instead of hunting for you."
+        },
+        {
+          "abilities": [
+            1,
+            3
+          ],
+          "name": "Blackout",
+          "effect": "EMP while Ghosted is silent: enemies are not told where it came from, and disabled units stay disabled 1 s longer."
+        }
+      ],
+      "signature": {
+        "abilities": [
+          1,
+          2,
+          3
+        ],
+        "name": "Inside Job",
+        "effect": "Ghost in under the tower, EMP it, hijack it: the tower shoots its own defenders while you stay invisible."
+      },
+      "strengths": [
+        "Best tower-diving kit",
+        "Disrupts enemy heroes hard",
+        "High-skill outplay potential"
+      ],
+      "weaknesses": [
+        "Low raw damage",
+        "Hijack has a long cooldown",
+        "Needs to be close"
+      ],
+      "counterplay": "Keep the hero spread from the tower; react to the EMP by stepping out of the tower's new line of fire.",
+      "complexity": "High",
+      "newSystems": [
+        "Team-switch on units (temporary)",
+        "Ability-lock and stun status",
+        "Untargetable state for towers and bots"
+      ]
+    },
+    {
+      "id": "r1-08",
+      "round": 1,
+      "number": 8,
+      "name": "Orbital Uplink",
+      "tagline": "Paint the target, and the sky answers.",
+      "ship": "drone",
+      "playstyle": "A forward observer with satellites on call. Your own gun is ordinary; the damage comes from above, delayed and devastating. Predicting where the enemy will be is the skill.",
+      "loop": "Scan to see everything, designate a strike where they will be, drop supplies where you will fight.",
+      "abilities": [
+        {
+          "name": "Kinetic Strike",
+          "icon": "☄",
+          "role": "Damage",
+          "cooldownS": 14,
+          "summary": "Hold the designator laser on a spot to call a tungsten rod from orbit.",
+          "details": "Keep your aim on a ground point for 1.2 s (laser visible to enemies). 1.5 s later a rod impacts it. Huge damage in a small radius, double damage to structures.",
+          "numbers": "150 damage, 6 u radius, x2 vs towers and base",
+          "tiers": [
+            "Designate time 0.8 s",
+            "Impact leaves a crater that slows for 4 s"
+          ],
+          "botUse": "Designates where a mob wave meets its own, or on a tower."
+        },
+        {
+          "name": "Supply Pod",
+          "icon": "📦",
+          "role": "Support",
+          "cooldownS": 18,
+          "summary": "Drop a supply pod from orbit.",
+          "details": "Pod lands where you aim after 1 s and does impact damage. It then becomes cover that blocks shots and heals allies within 8 u over 6 s.",
+          "numbers": "40 impact damage, heals 90 over 6 s, pod has 300 HP",
+          "tiers": [
+            "Heals 130",
+            "Touching the pod resets one other ability's cooldown"
+          ],
+          "botUse": "Drops it near its own wounded tower or on an enemy hero."
+        },
+        {
+          "name": "Satellite Sweep",
+          "icon": "🛰",
+          "role": "Utility",
+          "cooldownS": 16,
+          "summary": "Light up the whole map from orbit.",
+          "details": "For 6 s, all enemies are visible through terrain, with movement trails showing where they will be in 1.5 s (a perfect lead for strikes).",
+          "numbers": "Map-wide, 6 s, 1.5 s path prediction",
+          "tiers": [
+            "8 s",
+            "Also reveals enemy ability cooldowns"
+          ],
+          "botUse": "Uses it before a big push."
+        }
+      ],
+      "combos": [
+        {
+          "abilities": [
+            1,
+            3
+          ],
+          "name": "Fire Solution",
+          "effect": "During Sweep, strikes lock onto predicted positions and need only 0.5 s of designating."
+        },
+        {
+          "abilities": [
+            1,
+            2
+          ],
+          "name": "Twin Payload",
+          "effect": "A strike called on your own supply pod splits it open as an airburst: double radius, and the heal still lands."
+        },
+        {
+          "abilities": [
+            2,
+            3
+          ],
+          "name": "Logistics Net",
+          "effect": "Pods dropped during Sweep land instantly with no impact delay."
+        }
+      ],
+      "signature": {
+        "abilities": [
+          1,
+          2,
+          3
+        ],
+        "name": "Combined Arms",
+        "effect": "Sweep to read the push, pod down as a forward cover point, strike the predicted clump the moment they turn the corner."
+      },
+      "strengths": [
+        "Strongest anti-structure tool",
+        "Map awareness for the team",
+        "Hits behind cover"
+      ],
+      "weaknesses": [
+        "Delayed damage is dodgeable",
+        "Designating exposes you",
+        "Weak in close dogfights"
+      ],
+      "counterplay": "Watch for the laser and keep moving; never stand still in a lane.",
+      "complexity": "Medium",
+      "newSystems": [
+        "Delayed AOE on a designated point",
+        "Placeable healing cover object",
+        "Map-wide reveal with path prediction"
+      ]
+    },
+    {
+      "id": "r1-09",
+      "round": 1,
+      "number": 9,
+      "name": "Nanite Weaver",
+      "tagline": "Self-repairing hull, corrosive rounds, and a backup of yourself.",
+      "ship": "armor",
+      "playstyle": "A sustain duelist. You out-last everyone: nanites heal you and your mobs, corrode armor off anything you touch, and if you die anyway you rebuild on the spot.",
+      "loop": "Corrode the target, fight inside your repair cloud, reconstruct if the trade goes bad.",
+      "abilities": [
+        {
+          "name": "Repair Cloud",
+          "icon": "🩹",
+          "role": "Support",
+          "cooldownS": 14,
+          "summary": "Release a nanite cloud that repairs everything friendly inside.",
+          "details": "12 u cloud follows you for 6 s. Heals you and allied mobs and heroes inside. Allied towers inside are repaired at half rate.",
+          "numbers": "60 HP over 6 s, 12 u radius",
+          "tiers": [
+            "90 HP",
+            "Cloud also gives allies +15% damage reduction"
+          ],
+          "botUse": "Uses it when it or 3+ allies are hurt."
+        },
+        {
+          "name": "Corrosive Rounds",
+          "icon": "🧪",
+          "role": "Debuff",
+          "cooldownS": 10,
+          "summary": "Load nanite-laced ammunition that eats armor.",
+          "details": "For 6 s each hit stacks corrosion on the target (max 10): -4% damage reduction per stack for 6 s. Towers and the base lose their outer-tower protection while at max stacks.",
+          "numbers": "Up to -40% enemy damage reduction, 6 s",
+          "tiers": [
+            "Max 12 stacks",
+            "Corroded enemies leak nanites that heal you on hit"
+          ],
+          "botUse": "Loads before attacking a tower or a hero."
+        },
+        {
+          "name": "Reconstruct Protocol",
+          "icon": "♻",
+          "role": "Defense",
+          "cooldownS": 40,
+          "summary": "Back up the ship. If destroyed soon after, nanites rebuild it.",
+          "details": "Activating stores a backup for 8 s. If you die in that window you reform where you died at 40% HP after 1 s, instead of the normal respawn.",
+          "numbers": "8 s window, reform at 40% HP",
+          "tiers": [
+            "Reform at 55% HP",
+            "Reforming releases a free Repair Cloud"
+          ],
+          "botUse": "Activates when HP drops below 30% in a fight."
+        }
+      ],
+      "combos": [
+        {
+          "abilities": [
+            1,
+            2
+          ],
+          "name": "Symbiosis",
+          "effect": "Allies inside your cloud also fire corrosive rounds."
+        },
+        {
+          "abilities": [
+            1,
+            3
+          ],
+          "name": "Swarm Rebirth",
+          "effect": "Reconstructing inside an active cloud brings you back at +25% more HP."
+        },
+        {
+          "abilities": [
+            2,
+            3
+          ],
+          "name": "Spite Payload",
+          "effect": "If you reconstruct, everything that was corroded by you takes damage equal to 10 per stack."
+        }
+      ],
+      "signature": {
+        "abilities": [
+          1,
+          2,
+          3
+        ],
+        "name": "Unkillable Siege",
+        "effect": "Corrode the tower, push in with your mobs inside the cloud, and if the tower kills you, reconstruct and finish it."
+      },
+      "strengths": [
+        "Very sustainable in long fights",
+        "Makes your mob wave stronger",
+        "Tower-cracking with stacks"
+      ],
+      "weaknesses": [
+        "Low burst",
+        "Long cooldown on the death insurance",
+        "Can be kited"
+      ],
+      "counterplay": "Disengage when the cloud is up; burst it down only right after Reconstruct is spent.",
+      "complexity": "Medium",
+      "newSystems": [
+        "Area heal following the player",
+        "Stacking armor-shred debuff",
+        "Cheat-death state"
+      ]
+    },
+    {
+      "id": "r1-10",
+      "round": 1,
+      "number": 10,
+      "name": "Tether Hunter",
+      "tagline": "Harpoon them, swing around them, and pull them apart.",
+      "ship": "sleek",
+      "playstyle": "A grappling dogfighter. Latch onto anything, orbit it at speed with perfect aim, then reel yourself in or yank light targets out of position. The cable is both a weapon and a movement tool.",
+      "loop": "Harpoon a hero, orbit while shooting, electrify, reel in for the finish.",
+      "abilities": [
+        {
+          "name": "Harpoon Tether",
+          "icon": "🪝",
+          "role": "Mobility",
+          "cooldownS": 8,
+          "summary": "Fire a cable that latches onto a unit or structure.",
+          "details": "Hits the first thing within 45 u. While tethered (up to 5 s) you orbit the target at your current distance, with your guns auto-converging on it.",
+          "numbers": "45 u range, 5 s tether",
+          "tiers": [
+            "60 u range",
+            "Tethered target is slowed 25%"
+          ],
+          "botUse": "Harpoons a hero it is chasing, or a tower to orbit it."
+        },
+        {
+          "name": "Reel In",
+          "icon": "🎣",
+          "role": "Mobility",
+          "cooldownS": 6,
+          "summary": "Pull hard on the active tether.",
+          "details": "Light targets (mobs, heroes below 50% HP) are yanked toward you. Heavy targets (towers, healthy heroes) pull you to them at high speed. Ends the tether.",
+          "numbers": "Yank 20 u, or travel at x3 speed",
+          "tiers": [
+            "Light threshold 60% HP",
+            "Arriving deals 50 ram damage"
+          ],
+          "botUse": "Reels a low hero into its tower, or reels itself out of danger."
+        },
+        {
+          "name": "Shock Cable",
+          "icon": "🔌",
+          "role": "Damage",
+          "cooldownS": 10,
+          "summary": "Electrify the tether.",
+          "details": "For 3 s the tether deals damage per second to the target and arcs to up to 3 enemies within 6 u of the cable line.",
+          "numbers": "40 damage/s to target, 15/s arcs",
+          "tiers": [
+            "Arcs to 5 enemies",
+            "Stuns the target 0.5 s at the end"
+          ],
+          "botUse": "Activates while tethered to a hero inside a mob wave."
+        }
+      ],
+      "combos": [
+        {
+          "abilities": [
+            1,
+            3
+          ],
+          "name": "Electric Carousel",
+          "effect": "Orbiting with Shock Cable sweeps the cable through everything around the target, arcing to all of it."
+        },
+        {
+          "abilities": [
+            1,
+            2
+          ],
+          "name": "Slingshot Escape",
+          "effect": "Reel toward a tower then release early: you are flung past it at x3 speed in the direction you were orbiting."
+        },
+        {
+          "abilities": [
+            2,
+            3
+          ],
+          "name": "Live Wire Yank",
+          "effect": "Reeling a shocked target in stuns it for 1 s on arrival."
+        }
+      ],
+      "signature": {
+        "abilities": [
+          1,
+          2,
+          3
+        ],
+        "name": "Hook and Fry",
+        "effect": "Harpoon a fleeing hero, orbit it through its own mob wave with Shock Cable on, then yank it into your tower's range."
+      },
+      "strengths": [
+        "Unmatched chase",
+        "Guaranteed aim while tethered",
+        "Displacement into towers"
+      ],
+      "weaknesses": [
+        "Committed to one target",
+        "Cable can be broken by distance or terrain",
+        "Weak against groups when not shocked"
+      ],
+      "counterplay": "Break line of sight with terrain to snap the cable, or stand near your tower so being yanked is punished.",
+      "complexity": "High",
+      "newSystems": [
+        "Tether physics and orbit flight",
+        "Displacement of units",
+        "Damage along a line segment"
+      ]
+    },
+    {
+      "id": "r1-11",
+      "round": 1,
+      "number": 11,
+      "name": "Minefield",
+      "tagline": "Leave a trail of trouble and drag them into it.",
+      "ship": "sleek",
+      "playstyle": "A kiting area-denial pilot. You never fight fair: run, drop mines behind you, lure the chasers into them, and chain the whole field at once.",
+      "loop": "Lay mines while retreating, plant a lure past them, detonate the chain when they walk in.",
+      "abilities": [
+        {
+          "name": "Proximity Mines",
+          "icon": "💣",
+          "role": "Damage",
+          "cooldownS": 6,
+          "summary": "Drop a cluster of 3 mines behind the ship.",
+          "details": "Mines arm after 1 s and detonate when an enemy comes within 3 u. Max 9 on the field; oldest are replaced. Last 30 s.",
+          "numbers": "50 damage each, 5 u blast",
+          "tiers": [
+            "4 mines per drop",
+            "Mines are invisible to enemy bots"
+          ],
+          "botUse": "Drops them while retreating from a chasing hero."
+        },
+        {
+          "name": "Magnetic Lure",
+          "icon": "🧲",
+          "role": "Control",
+          "cooldownS": 12,
+          "summary": "Deploy a beacon that broadcasts a fake high-value signal.",
+          "details": "Placed where you aim within 40 u. For 4 s enemy mobs and bots in 25 u move toward it and target it. It has 150 HP.",
+          "numbers": "25 u radius, 4 s, 150 HP",
+          "tiers": [
+            "6 s",
+            "Lure explodes for 60 when destroyed"
+          ],
+          "botUse": "Places it beyond its own mines."
+        },
+        {
+          "name": "Chain Detonator",
+          "icon": "🔗",
+          "role": "Damage",
+          "cooldownS": 10,
+          "summary": "Remotely trigger all your mines at once.",
+          "details": "All mines explode. Each mine caught in another's blast adds +25% damage to the chain, up to x2.",
+          "numbers": "Chain bonus +25% per link, max x2",
+          "tiers": [
+            "Max x2.5",
+            "Detonation knocks enemies up, briefly stunning them"
+          ],
+          "botUse": "Detonates when 3+ enemies are inside the field."
+        }
+      ],
+      "combos": [
+        {
+          "abilities": [
+            1,
+            2
+          ],
+          "name": "Honey Trap",
+          "effect": "Mines near an active lure pull inward to it, forming a ring around the bait."
+        },
+        {
+          "abilities": [
+            1,
+            3
+          ],
+          "name": "Daisy Chain",
+          "effect": "Mines dropped in a line chain fastest: a 9-mine chain deals x2 to everything in it."
+        },
+        {
+          "abilities": [
+            2,
+            3
+          ],
+          "name": "Bait and Boom",
+          "effect": "Detonating while the lure is alive makes the lure explode too, at the chain's multiplier."
+        }
+      ],
+      "signature": {
+        "abilities": [
+          1,
+          2,
+          3
+        ],
+        "name": "Killing Field",
+        "effect": "Kite the wave through a lane while dropping mines, lure at the far end, chain detonate with the whole wave inside."
+      },
+      "strengths": [
+        "Huge wave clear when set up",
+        "Safe kiting playstyle",
+        "Zones lanes for your mobs"
+      ],
+      "weaknesses": [
+        "Needs time to set up",
+        "Weak if enemies do not chase",
+        "Mines can be shot"
+      ],
+      "counterplay": "Do not chase it; shoot mines from range and push from a different angle.",
+      "complexity": "Medium",
+      "newSystems": [
+        "Placed mine entities with triggers",
+        "Attract-aggro beacon",
+        "Chained detonation logic"
+      ]
+    },
+    {
+      "id": "r1-12",
+      "round": 1,
+      "number": 12,
+      "name": "Siege Battery",
+      "tagline": "Dig in and rain shells over the hill.",
+      "ship": "armor",
+      "playstyle": "A slow, inevitable artillery platform. You stop, brace, and lob shells over terrain and towers while smoke hides the setup. Built to crack structures from where they cannot reach you.",
+      "loop": "Pop smoke, deploy the bunker, barrage over the hill.",
+      "abilities": [
+        {
+          "name": "Mortar Barrage",
+          "icon": "🎇",
+          "role": "Damage",
+          "cooldownS": 12,
+          "summary": "Lob a volley of shells at a target area.",
+          "details": "5 shells arc over terrain onto a 10 u area over 3 s. Indirect: needs no line of sight. Bonus damage against structures.",
+          "numbers": "5 x 35 damage, 10 u area, x1.5 vs structures",
+          "tiers": [
+            "7 shells",
+            "Last shell is incendiary, burning the area 4 s"
+          ],
+          "botUse": "Targets a tower from just outside its range."
+        },
+        {
+          "name": "Bunker Mode",
+          "icon": "🏗",
+          "role": "Stance",
+          "cooldownS": 14,
+          "summary": "Plant the ship and deploy stabilizers.",
+          "details": "Stops flight. Up to 8 s or until re-pressed (min 2 s). -50% damage taken, +40% weapon range, guns cannot be knocked off target.",
+          "numbers": "-50% damage, +40% range, up to 8 s",
+          "tiers": [
+            "Up to 12 s",
+            "Mortar cooldown x0.5 while bunkered"
+          ],
+          "botUse": "Deploys behind its mob wave when sieging a tower."
+        },
+        {
+          "name": "Smoke Screen",
+          "icon": "🌫",
+          "role": "Defense",
+          "cooldownS": 12,
+          "summary": "Launch canisters that blanket an area in sensor-blocking smoke.",
+          "details": "15 u cloud for 6 s. Nothing can target through or into it. Shots fired from inside can still hit outside.",
+          "numbers": "15 u, 6 s, blocks targeting",
+          "tiers": [
+            "8 s",
+            "Smoke also slows enemies inside 30%"
+          ],
+          "botUse": "Pops it on itself when a tower starts targeting it."
+        }
+      ],
+      "combos": [
+        {
+          "abilities": [
+            1,
+            2
+          ],
+          "name": "Walking Fire",
+          "effect": "Bunkered barrages fire 2 extra shells and creep forward 4 u per shell, walking fire across a lane."
+        },
+        {
+          "abilities": [
+            2,
+            3
+          ],
+          "name": "Hidden Battery",
+          "effect": "Bunkering inside your smoke makes you untargetable while you keep shooting out."
+        },
+        {
+          "abilities": [
+            1,
+            3
+          ],
+          "name": "Smoke Rounds",
+          "effect": "A barrage into smoke enemies are standing in deals +30% damage; they cannot see the shells coming."
+        }
+      ],
+      "signature": {
+        "abilities": [
+          1,
+          2,
+          3
+        ],
+        "name": "Fortress Push",
+        "effect": "Smoke the approach, bunker inside it, walk a barrage across the tower and its defenders with nothing able to shoot back."
+      },
+      "strengths": [
+        "Best structure damage over time",
+        "Safe from towers",
+        "Hits over terrain"
+      ],
+      "weaknesses": [
+        "Immobile while bunkered",
+        "Easy to dive",
+        "Slow to set up"
+      ],
+      "counterplay": "Dive it from the flank before the bunker deploys; smoke does not stop a hero standing next to it.",
+      "complexity": "Medium",
+      "newSystems": [
+        "Arcing indirect projectiles",
+        "Immobile stance with stat changes",
+        "Targeting-blocking volume"
+      ]
+    },
+    {
+      "id": "r1-13",
+      "round": 1,
+      "number": 13,
+      "name": "Chronoframe",
+      "tagline": "Temporal field generator: slow them, speed you, rewind the mistake.",
+      "ship": "drone",
+      "playstyle": "A tempo pilot with hardware that bends local time. Freeze bullets in mid-air, out-speed everyone for a moment, and take back a bad dive by snapping back to where you were.",
+      "loop": "Mark a recall point, dive in overclocked, stasis the return fire, rewind out.",
+      "abilities": [
+        {
+          "name": "Stasis Field",
+          "icon": "⏳",
+          "role": "Control",
+          "cooldownS": 14,
+          "summary": "Project a field where time runs at a crawl.",
+          "details": "12 u bubble at the aim point for 4 s. Enemies and enemy projectiles inside move at 30% speed. Your shots entering it are not slowed.",
+          "numbers": "12 u, 4 s, enemies at 30% speed",
+          "tiers": [
+            "15 u",
+            "Enemy projectiles that stay in it for 2 s are deleted"
+          ],
+          "botUse": "Places it on a tower's line of fire or a fleeing hero."
+        },
+        {
+          "name": "Overclock",
+          "icon": "⏩",
+          "role": "Buff",
+          "cooldownS": 12,
+          "summary": "Push your own systems past rated speed.",
+          "details": "For 4 s: +70% fire rate, +50% turn rate, +30% flight speed. Afterwards systems throttle: -20% fire rate for 2 s.",
+          "numbers": "4 s boost, 2 s throttle",
+          "tiers": [
+            "5 s, no throttle",
+            "Kills during Overclock extend it 0.5 s"
+          ],
+          "botUse": "Activates when engaging a hero at close range."
+        },
+        {
+          "name": "Recall Beacon",
+          "icon": "↩",
+          "role": "Defense",
+          "cooldownS": 16,
+          "summary": "Drop a temporal anchor, snap back to it later.",
+          "details": "Marks your position and HP. Re-press within 6 s to return there with that HP restored (if higher). If not used, the beacon expires.",
+          "numbers": "6 s window",
+          "tiers": [
+            "8 s",
+            "Snapping back leaves a stasis pulse where you were"
+          ],
+          "botUse": "Drops it before diving, recalls below 40% HP."
+        }
+      ],
+      "combos": [
+        {
+          "abilities": [
+            1,
+            2
+          ],
+          "name": "Bullet Time",
+          "effect": "Overclocked shots fired into a Stasis Field queue up and all release together when the field ends, landing at once."
+        },
+        {
+          "abilities": [
+            2,
+            3
+          ],
+          "name": "Time Loop",
+          "effect": "Recalling during Overclock refreshes its duration."
+        },
+        {
+          "abilities": [
+            1,
+            3
+          ],
+          "name": "Afterimage Trap",
+          "effect": "Recalling out of a Stasis Field drops a second field at the point you left."
+        }
+      ],
+      "signature": {
+        "abilities": [
+          1,
+          2,
+          3
+        ],
+        "name": "Perfect Dive",
+        "effect": "Beacon at your tower, Overclock into the enemy hero, stasis its escape and the tower shots, unload the queued volley, then rewind home at full HP."
+      },
+      "strengths": [
+        "Huge outplay potential",
+        "Safe aggression with the recall",
+        "Hard counter to projectiles"
+      ],
+      "weaknesses": [
+        "Complex to use well",
+        "Recall is wasted if misjudged",
+        "Throttle after Overclock"
+      ],
+      "counterplay": "Track the beacon position and fight on top of it, so recalling does not escape.",
+      "complexity": "High",
+      "newSystems": [
+        "Local time-scale zones affecting units and projectiles",
+        "Snapshot and restore of position and HP",
+        "Buff with post-buff penalty"
+      ]
+    },
+    {
+      "id": "r1-14",
+      "round": 1,
+      "number": 14,
+      "name": "Resonance Array",
+      "tagline": "Find their frequency, then shatter it.",
+      "ship": "drone",
+      "playstyle": "A sonic specialist. Every hit tunes into the target until it resonates and breaks. Shockwaves push and interrupt; a harmonic shield bounces shots straight back.",
+      "loop": "Tag a target, build resonance with your guns, push it into terrain, shatter.",
+      "abilities": [
+        {
+          "name": "Sonic Shockwave",
+          "icon": "📢",
+          "role": "Control",
+          "cooldownS": 9,
+          "summary": "Blast a cone of focused sound.",
+          "details": "Cone 24 u, 50 degrees. Knocks enemies back 10 u and interrupts any ability being charged. Units knocked into terrain are stunned 1 s.",
+          "numbers": "30 damage, 10 u knockback, 1 s wall-stun",
+          "tiers": [
+            "Knockback 14 u",
+            "Shockwave adds 2 resonance stacks"
+          ],
+          "botUse": "Uses it when an enemy is charging or to peel off a diver."
+        },
+        {
+          "name": "Resonance Tag",
+          "icon": "🎵",
+          "role": "Debuff",
+          "cooldownS": 8,
+          "summary": "Tune a target to your weapons.",
+          "details": "For 8 s every hit on the target adds a resonance stack. At 8 stacks it shatters: big burst damage and stacks reset.",
+          "numbers": "Shatter 120 damage at 8 stacks",
+          "tiers": [
+            "Shatter at 6 stacks",
+            "Shatter spreads 4 stacks to enemies within 8 u"
+          ],
+          "botUse": "Tags the hero it is fighting or a tower."
+        },
+        {
+          "name": "Harmonic Shield",
+          "icon": "🔊",
+          "role": "Defense",
+          "cooldownS": 14,
+          "summary": "Emit a frequency barrier that reflects projectiles.",
+          "details": "For 1.5 s, enemy projectiles hitting you are reflected back. For 2.5 s after, they are only absorbed at 50%.",
+          "numbers": "1.5 s reflect, 2.5 s 50% block",
+          "tiers": [
+            "2 s reflect",
+            "Reflected shots add resonance to whoever fired them"
+          ],
+          "botUse": "Raises it when a rocket or tower shot is incoming."
+        }
+      ],
+      "combos": [
+        {
+          "abilities": [
+            1,
+            2
+          ],
+          "name": "Breaking Point",
+          "effect": "Shockwave into terrain on a tagged target shatters it immediately regardless of stacks."
+        },
+        {
+          "abilities": [
+            2,
+            3
+          ],
+          "name": "Feedback Loop",
+          "effect": "Reflected projectiles add 2 stacks each on a tagged target."
+        },
+        {
+          "abilities": [
+            1,
+            3
+          ],
+          "name": "Wall of Sound",
+          "effect": "Shockwave during the shield reflect window also sends every projectile in the cone back."
+        }
+      ],
+      "signature": {
+        "abilities": [
+          1,
+          2,
+          3
+        ],
+        "name": "Shatter Symphony",
+        "effect": "Tag the hero, reflect its burst back into it, then shockwave it into a rock: instant shatter plus the wall stun."
+      },
+      "strengths": [
+        "Strong single-target burst",
+        "Interrupts and peel",
+        "Punishes projectile-heavy enemies"
+      ],
+      "weaknesses": [
+        "Needs sustained hits to shatter",
+        "Short shockwave range",
+        "Weak wave clear"
+      ],
+      "counterplay": "Stay away from terrain and avoid shooting into the shield.",
+      "complexity": "Medium",
+      "newSystems": [
+        "Knockback with wall detection",
+        "Stacking debuff with threshold",
+        "Projectile reflection"
+      ]
+    },
+    {
+      "id": "r1-15",
+      "round": 1,
+      "number": 15,
+      "name": "Plasma Breacher",
+      "tagline": "Shoulder-first into the fight, then empty both barrels.",
+      "ship": "armor",
+      "playstyle": "A close-quarters bruiser. Ram through the front line with a plasma prow, unload a point-blank scatter blast, and use rear thrusters to reposition or roast anyone chasing you.",
+      "loop": "Ram in, shotgun the target, flare out backward.",
+      "abilities": [
+        {
+          "name": "Plasma Ram",
+          "icon": "🐗",
+          "role": "Mobility",
+          "cooldownS": 9,
+          "summary": "Charge forward behind a superheated prow shield.",
+          "details": "Dash 25 u at x3 speed. Front shield blocks frontal damage. Anything hit takes damage scaled by speed and is knocked aside; no bounce for you.",
+          "numbers": "70 damage at full speed, 25 u dash",
+          "tiers": [
+            "90 damage",
+            "Ram kills reset its cooldown once"
+          ],
+          "botUse": "Rams a hero that is low or isolated."
+        },
+        {
+          "name": "Scatter Blaster",
+          "icon": "🔫",
+          "role": "Damage",
+          "cooldownS": 5,
+          "summary": "Point-blank plasma shotgun.",
+          "details": "7 pellets in a 30 degree spread, 18 u range. Each pellet 20 damage. Full point-blank hit is 140.",
+          "numbers": "7 x 20 damage, 18 u",
+          "tiers": [
+            "9 pellets",
+            "Pellets knock small units back"
+          ],
+          "botUse": "Fires when a target is within 15 u."
+        },
+        {
+          "name": "Thruster Flare",
+          "icon": "🔥",
+          "role": "Mobility",
+          "cooldownS": 10,
+          "summary": "Fire the engines backward in a burst of flame.",
+          "details": "Instantly flips your ship 180 degrees and kicks you forward 15 u (back the way you came). The exhaust leaves a 15 u flame trail that burns enemies.",
+          "numbers": "15 u kick, 40 burn damage over 3 s",
+          "tiers": [
+            "Kick 20 u",
+            "Flip grants 1.5 s of -40% damage taken"
+          ],
+          "botUse": "Flips out of a tower's range, or to face a chaser."
+        }
+      ],
+      "combos": [
+        {
+          "abilities": [
+            1,
+            2
+          ],
+          "name": "Breach and Clear",
+          "effect": "Firing the blaster within 1 s of a ram hit doubles pellet count."
+        },
+        {
+          "abilities": [
+            2,
+            3
+          ],
+          "name": "Turnabout Volley",
+          "effect": "Blasting right after a flare flip deals +50% damage to anything in the flame trail."
+        },
+        {
+          "abilities": [
+            1,
+            3
+          ],
+          "name": "Afterburn Ram",
+          "effect": "Ramming within 2 s after a flare carries the flame along the ram path."
+        }
+      ],
+      "signature": {
+        "abilities": [
+          1,
+          2,
+          3
+        ],
+        "name": "Breach Cycle",
+        "effect": "Ram into the hero, double-pellet blast point-blank, flare out leaving fire between you and its tower."
+      },
+      "strengths": [
+        "Huge close-range burst",
+        "Natural dive and escape",
+        "Fun, physical feel"
+      ],
+      "weaknesses": [
+        "Useless at range",
+        "Predictable straight-line dash",
+        "Vulnerable after cooldowns"
+      ],
+      "counterplay": "Keep distance and dodge sideways when it lines up a ram.",
+      "complexity": "Low",
+      "newSystems": [
+        "Dash with contact damage",
+        "Spread-shot weapon",
+        "Instant 180 flip"
+      ]
+    },
+    {
+      "id": "r1-16",
+      "round": 1,
+      "number": 16,
+      "name": "Holo Trickster",
+      "tagline": "Which one is real? None of them. Or all of them.",
+      "ship": "sleek",
+      "playstyle": "A deception pilot. Fill the sky with convincing holograms, swap places with them mid-fight, and strike from optical camouflage for a devastating opening hit.",
+      "loop": "Spawn decoys, cloak, swap into the best angle, ambush.",
+      "abilities": [
+        {
+          "name": "Holo Decoys",
+          "icon": "🎭",
+          "role": "Deception",
+          "cooldownS": 10,
+          "summary": "Project two holographic copies of your ship.",
+          "details": "Copies fly mirrored paths for 6 s and fire harmless shots. Bots and towers target them as real. Destroyed in one hit.",
+          "numbers": "2 decoys, 6 s",
+          "tiers": [
+            "3 decoys",
+            "Decoys take 3 hits and explode for 30 on death"
+          ],
+          "botUse": "Spawns them when entering a fight or when chased."
+        },
+        {
+          "name": "Swap Matrix",
+          "icon": "🔄",
+          "role": "Mobility",
+          "cooldownS": 8,
+          "summary": "Trade places with a decoy or a target.",
+          "details": "Instantly swap positions with one of your decoys or with an enemy within 30 u. Swapping with an enemy rotates both ships 180 degrees.",
+          "numbers": "30 u range",
+          "tiers": [
+            "40 u",
+            "After swapping, your next 3 shots deal +30%"
+          ],
+          "botUse": "Swaps with a decoy that is behind the enemy hero."
+        },
+        {
+          "name": "Ambush Cloak",
+          "icon": "🫥",
+          "role": "Stealth",
+          "cooldownS": 14,
+          "summary": "Bend light around the hull.",
+          "details": "Invisible for up to 5 s. Firing breaks it, but the first shot out of cloak is a critical hit.",
+          "numbers": "Up to 5 s, first shot x2.5",
+          "tiers": [
+            "Up to 7 s",
+            "Breaking cloak also spawns a decoy where you were"
+          ],
+          "botUse": "Cloaks to approach a hero or escape a gank."
+        }
+      ],
+      "combos": [
+        {
+          "abilities": [
+            1,
+            3
+          ],
+          "name": "Shell Game",
+          "effect": "Cloaking while decoys are out makes them flicker identically; enemies get no hint which one vanished."
+        },
+        {
+          "abilities": [
+            1,
+            2
+          ],
+          "name": "Phantom Flank",
+          "effect": "Swapping with a decoy leaves the decoy where you were, still convincing, and costs no decoy."
+        },
+        {
+          "abilities": [
+            2,
+            3
+          ],
+          "name": "Backstab Swap",
+          "effect": "Swapping with an enemy while cloaked keeps you cloaked and puts you directly behind it for the critical shot."
+        }
+      ],
+      "signature": {
+        "abilities": [
+          1,
+          2,
+          3
+        ],
+        "name": "Grand Illusion",
+        "effect": "Decoys draw the tower and hero, cloak, swap to the decoy behind the hero, and land the x2.5 opener in its back."
+      },
+      "strengths": [
+        "Hard to target",
+        "Huge opener damage",
+        "Messes with bot AI"
+      ],
+      "weaknesses": [
+        "Fragile if found",
+        "Low sustained output",
+        "Decoys pop easily"
+      ],
+      "counterplay": "Use splash damage to pop decoys and reveal the real ship.",
+      "complexity": "Medium",
+      "newSystems": [
+        "Decoy units that bots target",
+        "Position swap",
+        "Invisibility with first-hit crit"
+      ]
+    },
+    {
+      "id": "r1-17",
+      "round": 1,
+      "number": 17,
+      "name": "Field Engineer",
+      "tagline": "Build the fortress, then fight from inside it.",
+      "ship": "armor",
+      "playstyle": "A builder who holds ground. Deploy a sentry turret, shield it with a pylon, and power the whole post from your ship. Built to defend towers and win lane pushes by outnumbering the enemy with hardware.",
+      "loop": "Drop a turret at the choke, link a pylon, overcharge the post when the wave arrives.",
+      "abilities": [
+        {
+          "name": "Sentry Turret",
+          "icon": "🗼",
+          "role": "Summon",
+          "cooldownS": 16,
+          "summary": "Deploy an automated gun turret.",
+          "details": "Placed where you aim within 30 u. 300 HP, auto-fires at enemies within 35 u for 20 s. Max 2 turrets.",
+          "numbers": "300 HP, 12 damage every 0.5 s, 20 s",
+          "tiers": [
+            "450 HP",
+            "Turrets fire rockets every 6 s"
+          ],
+          "botUse": "Places it next to its own tower or at a lane choke."
+        },
+        {
+          "name": "Shield Pylon",
+          "icon": "🔰",
+          "role": "Support",
+          "cooldownS": 14,
+          "summary": "Plant a pylon that projects a shield dome.",
+          "details": "8 u dome for 8 s. Allies inside take 40% less damage. Turrets inside are fully shielded for the first 3 s.",
+          "numbers": "8 u dome, -40% damage, 8 s",
+          "tiers": [
+            "10 u dome",
+            "Pylon heals allies inside 5 HP/s"
+          ],
+          "botUse": "Plants it on its turret or wounded tower."
+        },
+        {
+          "name": "Power Relay",
+          "icon": "🔗",
+          "role": "Buff",
+          "cooldownS": 12,
+          "summary": "Beam power from your ship to a structure.",
+          "details": "Link to a turret, pylon, or allied tower within 30 u for 6 s. Linked structure gets +100% fire rate and repairs 20 HP/s. You heal 5 HP/s while linked.",
+          "numbers": "6 s, +100% fire rate, 20 HP/s repair",
+          "tiers": [
+            "8 s",
+            "Link can chain to a second structure"
+          ],
+          "botUse": "Links to whatever structure is under attack."
+        }
+      ],
+      "combos": [
+        {
+          "abilities": [
+            1,
+            2
+          ],
+          "name": "Hardpoint",
+          "effect": "Turrets inside a pylon dome gain +25% range and lose no HP for the first 3 s."
+        },
+        {
+          "abilities": [
+            1,
+            3
+          ],
+          "name": "Overdrive Post",
+          "effect": "A relayed turret also fires a piercing shot every 2 s."
+        },
+        {
+          "abilities": [
+            2,
+            3
+          ],
+          "name": "Grid Link",
+          "effect": "Relaying through a pylon extends the dome to 12 u and affects allied towers inside too."
+        }
+      ],
+      "signature": {
+        "abilities": [
+          1,
+          2,
+          3
+        ],
+        "name": "Fire Base",
+        "effect": "Turret plus pylon at your tower, relay the tower: an overpowered, shielded stronghold that shreds the enemy wave and its hero."
+      },
+      "strengths": [
+        "Best tower defense",
+        "Outnumbers the enemy in a lane",
+        "Safe, positional play"
+      ],
+      "weaknesses": [
+        "Weak away from built positions",
+        "Long setup",
+        "Turrets can be dodged by roaming"
+      ],
+      "counterplay": "Fight it anywhere except its fortified lane; rocket the pylon first.",
+      "complexity": "Medium",
+      "newSystems": [
+        "Deployable turret units",
+        "Ally dome zones",
+        "Beam link between ship and structure"
+      ]
+    },
+    {
+      "id": "r1-18",
+      "round": 1,
+      "number": 18,
+      "name": "Missile Boat",
+      "tagline": "Lock everything. Fire everything.",
+      "ship": "drone",
+      "playstyle": "A lock-on missile platform. Paint multiple targets, unleash a homing salvo, and survive dogfights with countermeasures. Positioning matters more than aim; the missiles do the aiming.",
+      "loop": "Sweep the lock across the enemies, salvo, flare off the return fire, cluster the tower.",
+      "abilities": [
+        {
+          "name": "Multi-Lock Salvo",
+          "icon": "🎯",
+          "role": "Damage",
+          "cooldownS": 10,
+          "summary": "Hold to lock onto targets in your forward cone, release to fire homing missiles.",
+          "details": "While held, the reticle locks enemies in a 30 degree, 60 u cone (up to 6 locks, one every 0.3 s; the same target can be locked repeatedly). Release fires one homing missile per lock.",
+          "numbers": "35 damage per missile, up to 6 locks",
+          "tiers": [
+            "8 locks",
+            "Missiles at a single target ignore 50% of its damage reduction"
+          ],
+          "botUse": "Locks a hero 3+ times, or spreads over a mob wave."
+        },
+        {
+          "name": "Countermeasure Flares",
+          "icon": "🎆",
+          "role": "Defense",
+          "cooldownS": 12,
+          "summary": "Eject a spread of decoy flares.",
+          "details": "Incoming homing missiles and enemy locks are pulled to the flares. Bots firing at you for the next 2 s aim at the flares. Flares burn enemies they touch.",
+          "numbers": "2 s of redirected fire, 20 burn damage",
+          "tiers": [
+            "3 s",
+            "Flares also blind towers 1 s"
+          ],
+          "botUse": "Pops flares when a rocket or tower shot is incoming."
+        },
+        {
+          "name": "Cluster Warhead",
+          "icon": "💥",
+          "role": "Damage",
+          "cooldownS": 14,
+          "summary": "Fire a heavy missile that splits over the target.",
+          "details": "Flies to the aim point, splits into 8 bomblets over a 12 u area.",
+          "numbers": "8 x 25 damage, 12 u area, x1.5 vs structures",
+          "tiers": [
+            "10 bomblets",
+            "Bomblets leave burning ground"
+          ],
+          "botUse": "Fires at towers or dense waves."
+        }
+      ],
+      "combos": [
+        {
+          "abilities": [
+            1,
+            3
+          ],
+          "name": "Smart Cluster",
+          "effect": "Locking a target, then firing the cluster, makes the bomblets home onto locked targets."
+        },
+        {
+          "abilities": [
+            1,
+            2
+          ],
+          "name": "Hot Exit",
+          "effect": "Releasing a salvo while flares are up fires an extra missile per flare (up to 3)."
+        },
+        {
+          "abilities": [
+            2,
+            3
+          ],
+          "name": "Flak Shield",
+          "effect": "Cluster fired backward through your own flares detonates as a flak curtain, blocking pursuers."
+        }
+      ],
+      "signature": {
+        "abilities": [
+          1,
+          2,
+          3
+        ],
+        "name": "Full Spread",
+        "effect": "Lock the hero and its wave, flare off the tower's shots, fire the cluster onto the locked group as the salvo lands."
+      },
+      "strengths": [
+        "Hits without precise aim",
+        "Great against fast targets",
+        "Strong defense vs homing threats"
+      ],
+      "weaknesses": [
+        "Lock time is a tell",
+        "Missiles can be outrun or blocked by terrain",
+        "Low damage up close"
+      ],
+      "counterplay": "Break the lock by flying behind terrain, or close the distance fast.",
+      "complexity": "Medium",
+      "newSystems": [
+        "Hold-to-lock with multiple targets",
+        "Homing missiles",
+        "Aggro redirection to decoys"
+      ]
+    },
+    {
+      "id": "r1-19",
+      "round": 1,
+      "number": 19,
+      "name": "Sonic Boom",
+      "tagline": "Speed is damage. Go faster.",
+      "ship": "sleek",
+      "playstyle": "A momentum pilot. The faster you fly, the harder you hit. Break the sound barrier through a lane, reverse in an instant, and dump your kinetic energy into one devastating shot.",
+      "loop": "Accelerate, boom through the wave, slingshot back, capacitor shot on whoever is left.",
+      "abilities": [
+        {
+          "name": "Kinetic Capacitor",
+          "icon": "🔋",
+          "role": "Damage",
+          "cooldownS": 8,
+          "summary": "Convert current speed into a single energy shot.",
+          "details": "Fires one bolt whose damage scales with your current speed. You slow to 50% after firing.",
+          "numbers": "Up to 200 damage at max speed",
+          "tiers": [
+            "Up to 260",
+            "Bolt pierces at above 2x base speed"
+          ],
+          "botUse": "Fires at a hero after a speed run."
+        },
+        {
+          "name": "Slingshot Turn",
+          "icon": "↪",
+          "role": "Mobility",
+          "cooldownS": 7,
+          "summary": "Instant aerobatic reversal without losing speed.",
+          "details": "Flip 180 degrees and keep all momentum. Grants +20% speed for 2 s.",
+          "numbers": "Instant 180, +20% speed 2 s",
+          "tiers": [
+            "Speed bonus +35%",
+            "Two charges"
+          ],
+          "botUse": "Reverses to re-attack a hero it just passed."
+        },
+        {
+          "name": "Sound Barrier",
+          "icon": "💨",
+          "role": "Mobility",
+          "cooldownS": 12,
+          "summary": "Push the engines through the sound barrier.",
+          "details": "For 3 s fly at x2.2 speed and leave a shockwave trail. Enemies within 5 u of your path take damage and are slowed.",
+          "numbers": "x2.2 speed 3 s, 40 trail damage, 30% slow",
+          "tiers": [
+            "4 s",
+            "Trail damage 60"
+          ],
+          "botUse": "Booms through a mob wave toward a target."
+        }
+      ],
+      "combos": [
+        {
+          "abilities": [
+            2,
+            3
+          ],
+          "name": "Double Pass",
+          "effect": "Slingshot during Sound Barrier keeps the boom active and the trail hits everything a second time."
+        },
+        {
+          "abilities": [
+            1,
+            3
+          ],
+          "name": "Mach Bolt",
+          "effect": "Capacitor shot during Sound Barrier deals max damage and pierces everything."
+        },
+        {
+          "abilities": [
+            1,
+            2
+          ],
+          "name": "Reverse Shot",
+          "effect": "Capacitor fired right after a slingshot keeps your speed, no 50% slow."
+        }
+      ],
+      "signature": {
+        "abilities": [
+          1,
+          2,
+          3
+        ],
+        "name": "Thunder Run",
+        "effect": "Boom through the wave, slingshot for a second pass, then fire a full-speed mach bolt at the hero on the way out."
+      },
+      "strengths": [
+        "Very high mobility",
+        "Rewards flying skill",
+        "Area damage on passes"
+      ],
+      "weaknesses": [
+        "Needs space to build speed",
+        "Low output when slowed",
+        "Easy to lose track of the fight"
+      ],
+      "counterplay": "Slow it down: stay near terrain and use slows and stuns.",
+      "complexity": "Low",
+      "newSystems": [
+        "Speed-scaled damage",
+        "Instant reversal",
+        "Damage trail behind the ship"
+      ]
+    },
+    {
+      "id": "r1-20",
+      "round": 1,
+      "number": 20,
+      "name": "Siphon Reactor",
+      "tagline": "Drain their power, store it, and overload them.",
+      "ship": "drone",
+      "playstyle": "An energy vampire. A beam drains life and power from the target into your reactor; the reactor feeds your weapons or your allies; and an overload turns the enemy's own reactor into a bomb.",
+      "loop": "Siphon to fill the reactor, transfer it into your guns or an ally, overload the target when it is full.",
+      "abilities": [
+        {
+          "name": "Siphon Beam",
+          "icon": "🧛",
+          "role": "Damage",
+          "cooldownS": 9,
+          "summary": "Lock a draining beam onto a target.",
+          "details": "Channeled beam, up to 4 s, 40 u range, must keep aim on target. Drains HP; 50% of damage dealt heals you and 100% fills the reactor gauge.",
+          "numbers": "35 damage/s, heal 50%",
+          "tiers": [
+            "45 damage/s",
+            "Beam slows the target 30%"
+          ],
+          "botUse": "Drains whatever is closest when hurt."
+        },
+        {
+          "name": "Power Transfer",
+          "icon": "🔌",
+          "role": "Support",
+          "cooldownS": 8,
+          "summary": "Dump the reactor gauge into weapons or a teammate.",
+          "details": "Self: next 6 shots each get +50% of stored energy as bonus damage. Ally (aim at them): heals them for the stored amount.",
+          "numbers": "Spends up to 150 stored energy",
+          "tiers": [
+            "Up to 200",
+            "Transfer to self also refunds 3 s of Siphon cooldown"
+          ],
+          "botUse": "Transfers to a wounded ally hero, otherwise to itself."
+        },
+        {
+          "name": "Reactor Overload",
+          "icon": "☢",
+          "role": "Damage",
+          "cooldownS": 16,
+          "summary": "Force the target's power core past its limit.",
+          "details": "Plant an overload on a target within 30 u. After 3 s it detonates for 25% of the target's max HP plus stored energy, splashing 8 u.",
+          "numbers": "25% max HP + stored energy, 8 u splash",
+          "tiers": [
+            "30% max HP",
+            "Detonation spreads a 1 s stun"
+          ],
+          "botUse": "Plants on towers, or on a hero that cannot escape."
+        }
+      ],
+      "combos": [
+        {
+          "abilities": [
+            1,
+            3
+          ],
+          "name": "Meltdown",
+          "effect": "Siphoning an overloaded target during the countdown adds the drained damage to the explosion."
+        },
+        {
+          "abilities": [
+            1,
+            2
+          ],
+          "name": "Feedback",
+          "effect": "Siphon fills 50% faster while you have transferred power to yourself."
+        },
+        {
+          "abilities": [
+            2,
+            3
+          ],
+          "name": "Dirty Bomb",
+          "effect": "Transferring into an overloaded enemy (yes, the enemy) doubles the transferred amount in the blast."
+        }
+      ],
+      "signature": {
+        "abilities": [
+          1,
+          2,
+          3
+        ],
+        "name": "Critical Mass",
+        "effect": "Overload the tower, siphon it during the countdown, then dirty-bomb the transfer in: a single blast that can take a third of a tower."
+      },
+      "strengths": [
+        "Sustain through damage",
+        "Scales against big targets",
+        "Can support allies"
+      ],
+      "weaknesses": [
+        "Beam requires holding aim",
+        "Overload is slow and visible",
+        "Weak burst without setup"
+      ],
+      "counterplay": "Break line of sight to stop the beam, and stay away from an overloaded ally.",
+      "complexity": "Medium",
+      "newSystems": [
+        "Channeled beam with heal",
+        "Stored-energy resource",
+        "Delayed detonation scaled by max HP"
+      ]
+    }
+  ]
+}
