@@ -24,6 +24,11 @@ import { unitAttack } from '../projectiles.js'
 export const STATUS = { SUCCESS: 'success', FAILURE: 'failure' }
 const bool = (ok) => (ok ? STATUS.SUCCESS : STATUS.FAILURE)
 const WORLD_UP = new THREE.Vector3(0, 1, 0)
+// Scratch vectors for the blocks below — they run for every unit every
+// tick, so they reuse these instead of allocating.
+const _toTarget = new THREE.Vector3()
+const _tangent = new THREE.Vector3()
+const _point = new THREE.Vector3()
 
 function moveToward(unit, dest, dt) {
   const dx = dest.x - unit.position.x
@@ -122,10 +127,10 @@ export const ACTIONS = {
     if (found) {
       const shouldOrbit = (p.orbit ?? 'true') === 'true' && unit.flyForward && unit.distanceTo(found) <= unit.attackRange
       if (shouldOrbit) {
-        const toTarget = new THREE.Vector3().subVectors(found.position, unit.position)
-        const tangent = new THREE.Vector3().crossVectors(WORLD_UP, toTarget).normalize()
-        const orbitPoint = found.position.clone().addScaledVector(tangent, unit.attackRange * (p.orbitDistanceFrac ?? 0.6))
-        seekPosition(unit, orbitPoint, dt, gain)
+        _toTarget.subVectors(found.position, unit.position)
+        _tangent.crossVectors(WORLD_UP, _toTarget).normalize()
+        _point.copy(found.position).addScaledVector(_tangent, unit.attackRange * (p.orbitDistanceFrac ?? 0.6))
+        seekPosition(unit, _point, dt, gain)
       } else {
         seekPosition(unit, found.position, dt, gain)
       }
@@ -138,8 +143,8 @@ export const ACTIONS = {
   'flee-target': (ctx, p) => {
     const t = ctx.unit.currentTarget
     if (!t || !t.alive) return STATUS.FAILURE
-    const away = new THREE.Vector3().subVectors(ctx.unit.position, t.position).normalize()
-    seekPosition(ctx.unit, ctx.unit.position.clone().addScaledVector(away, p.distance ?? 20), ctx.dt)
+    const away = _toTarget.subVectors(ctx.unit.position, t.position).normalize()
+    seekPosition(ctx.unit, _point.copy(ctx.unit.position).addScaledVector(away, p.distance ?? 20), ctx.dt)
     return STATUS.SUCCESS
   },
   // Piloted units (anyone with flyForward, e.g. the ace) only actually move

@@ -6,6 +6,7 @@ import crypto from 'node:crypto'
 import { simulateMatch } from './src/aiTrees/matchSim.js'
 import { computeFitness } from './src/aiTrees/fitness.js'
 import { validateTree } from './src/aiTrees/validate.js'
+import { migrateTree } from './src/aiTrees/schema.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const TREES_DIR = path.resolve(__dirname, 'src/aiTrees/trees')
@@ -274,15 +275,21 @@ function aiTreesApiPlugin() {
             const filePath = path.join(TREES_DIR, `${id}.json`)
             if (req.method === 'GET') {
               if (!fs.existsSync(filePath)) return sendJson(res, 404, { error: 'not found' })
-              return sendJson(res, 200, JSON.parse(fs.readFileSync(filePath, 'utf-8')))
+              return sendJson(res, 200, migrateTree(JSON.parse(fs.readFileSync(filePath, 'utf-8'))))
             }
             if (req.method === 'PUT') {
-              const body = await readJsonBody(req)
-              // Refuse a tree the game couldn't run (unknown block, bad
-              // param) instead of saving it — see src/aiTrees/validate.js.
-              const errors = validateTree(body)
+              // Upgrade whatever the editor sent (it may predate a schema
+              // change) and refuse a tree the game couldn't run (unknown
+              // block, bad param) — see src/aiTrees/schema.js/validate.js.
+              let tree
+              try {
+                tree = migrateTree(await readJsonBody(req))
+              } catch (err) {
+                return sendJson(res, 400, { error: 'invalid tree', errors: [err.message] })
+              }
+              const errors = validateTree(tree)
               if (errors.length) return sendJson(res, 400, { error: 'invalid tree', errors })
-              fs.writeFileSync(filePath, JSON.stringify(body, null, 2) + '\n')
+              fs.writeFileSync(filePath, JSON.stringify(tree, null, 2) + '\n')
               return sendJson(res, 200, { ok: true })
             }
             if (req.method === 'DELETE') {

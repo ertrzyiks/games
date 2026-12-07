@@ -34,6 +34,7 @@ import { Stronghold } from '../entities/Stronghold.js'
 import { Hero } from '../entities/Hero.js'
 import { random } from '../rng.js'
 import { nearestEnemyInRadius, unitsInRadius } from './queries.js'
+import { SpatialGrid } from './SpatialGrid.js'
 import {
   TEAM,
   BASE_Z,
@@ -87,6 +88,16 @@ export function createNullEffects() {
 // Whether a hero's death pays the bigger "main hero" reward: the player,
 // or any hero labelled 'ace' (the enemy roamer, or either side's roamer in
 // a headless match).
+// Mobs are the only units numerous enough to need the spatial grid;
+// heroes, towers and bases (at most ~20) are scanned directly. The grid is
+// rebuilt at the start of each tick and around mob separation, and a mob
+// moves well under MOB_GRID_SLACK between rebuilds (MOB_STATS.speed × the
+// largest dt, even turbo-boosted) — so widening every grid query by it
+// keeps results exact. test/spatial.test.js checks that against a full
+// scan over a whole match.
+const MOB_GRID_CELL = 8
+export const MOB_GRID_SLACK = 2
+
 export function isMainHero(hero) {
   return hero.isPlayer || hero.aiTreeKey === 'ace'
 }
@@ -103,6 +114,11 @@ export class Simulation {
     this.towers = []
     this.mobs = []
     this.strongholds = {}
+    // Every non-mob unit (heroes, towers, strongholds), and the grid over
+    // mobs — see MOB_GRID_SLACK.
+    this._fewUnits = []
+    this._mobGrid = new SpatialGrid(MOB_GRID_CELL)
+    this._candidates = [] // reused by every query
     this.matchOver = false
     this.winner = null
     this._waveTimer = Object.fromEntries(TEAMS.map((team) => [team, MOB_WAVE_INTERVAL_MS]))
@@ -146,7 +162,13 @@ export class Simulation {
     if (unit.kind === 'hero') this.heroes.push(unit)
     else if (unit.kind === 'tower') this.towers.push(unit)
     else if (unit.kind === 'mob') this.mobs.push(unit)
-    else if (unit.kind === 'base') this.strongholds[unit.team] = unit
+    else if (unit.kind === 'base') {
+      const replaced = this.strongholds[unit.team]
+      if (replaced) this._fewUnits.splice(this._fewUnits.indexOf(replaced), 1)
+      this.strongholds[unit.team] = unit
+    }
+    if (unit.kind === 'mob') this._mobGrid.insert(unit)
+    else this._fewUnits.push(unit)
     if (!('aiTree' in unit) && !unit.isPlayer && unit.kind !== 'base') {
       unit.aiTree = this.pickTree(unit.team, unit.kind, treeIndex)
     }
@@ -207,18 +229,37 @@ export class Simulation {
 
   // ---- queries -------------------------------------------------------
 
+  // A fresh list of every living unit (heroes, towers, mobs, bases). For
+  // per-frame callers outside the tick (rendering, HUD); the tick's own
+  // queries use candidatesNear instead.
   allAlive() {
-    const result = [...this.heroes, ...this.towers, ...this.mobs]
-    for (const stronghold of Object.values(this.strongholds)) result.push(stronghold)
-    return result.filter((u) => u.alive)
+    const result = []
+    for (const unit of this.heroes) if (unit.alive) result.push(unit)
+    for (const unit of this.towers) if (unit.alive) result.push(unit)
+    for (const unit of this.mobs) if (unit.alive) result.push(unit)
+    for (const team of TEAMS) if (this.strongholds[team]?.alive) result.push(this.strongholds[team])
+    return result
+  }
+
+  // Units that may lie within `radius` of (x, z) on the ground plane — a
+  // superset; callers check exact distance and `alive`. `unitType` (as in
+  // nearestEnemyInRadius) skips the lists that can't match. Returns a
+  // shared array that the next call overwrites, so use it right away.
+  candidatesNear(x, z, radius, unitType) {
+    const out = this._candidates
+    out.length = 0
+    if (unitType !== 'mob') for (const unit of this._fewUnits) out.push(unit)
+    if (!unitType || unitType === 'any' || unitType === 'mob') this._mobGrid.query(x, z, radius + MOB_GRID_SLACK, out)
+    return out
   }
 
   nearestEnemyInRadius(unit, radius, unitType, attackingKind, hpBelowPct) {
-    return nearestEnemyInRadius(this.allAlive(), unit, radius, unitType, attackingKind, hpBelowPct)
+    const candidates = this.candidatesNear(unit.position.x, unit.position.z, radius, unitType)
+    return nearestEnemyInRadius(candidates, unit, radius, unitType, attackingKind, hpBelowPct)
   }
 
   unitsInRadius(position, radius, team) {
-    return unitsInRadius(this.allAlive(), position, radius, team)
+    return unitsInRadius(this.candidatesNear(position.x, position.z, radius), position, radius, team)
   }
 
   // ---- rewards -------------------------------------------------------
@@ -347,10 +388,11 @@ export class Simulation {
   // { playerFrozen } while the shop is open).
   update(dt, now, options = {}) {
     if (this.matchOver) return
+    this._mobGrid.rebuild(this.mobs)
 
     for (const hero of this.heroes) {
       if (!hero.alive) {
-        // The player respawns through main.js's crash sequence instead.
+        // The player respawns through game/pilotCamera.js's crash sequence instead.
         if (!hero.isPlayer && now >= hero.deadUntil) hero.respawn(now)
         continue
       }
@@ -360,14 +402,16 @@ export class Simulation {
       this.effects.setBoosting(hero, now < hero.turboUntil)
     }
 
-    const mobStart = new Map()
     for (const mob of this.mobs) {
-      mobStart.set(mob, { x: mob.position.x, z: mob.position.z })
+      mob._tickStartX = mob.position.x
+      mob._tickStartZ = mob.position.z
       runTree(mob.aiTree, mob, this, now, dt, this.traceFor(mob))
       mob.followTerrain()
     }
+    this._mobGrid.rebuild(this.mobs)
     this._separateMobs()
-    this._faceMobMovement(mobStart)
+    this._mobGrid.rebuild(this.mobs)
+    this._faceMobMovement()
 
     for (const tower of this.towers) {
       runTree(tower.aiTree, tower, this, now, dt, this.traceFor(tower))
@@ -386,16 +430,23 @@ export class Simulation {
   }
 
   // Pairwise depenetration so mobs converging on one spot don't stack.
-  // O(n²), fine for tens of mobs; a spatial grid is the next step if waves
-  // grow into the hundreds.
+  // Each mob only checks its grid neighbours; pairs are still resolved in
+  // mob-list order (a before b when a comes first), as a full pairwise
+  // pass would, so the result doesn't depend on the grid's layout.
   _separateMobs() {
     const minDist = MOB_SEPARATION_RADIUS * 2
+    for (let i = 0; i < this.mobs.length; i++) this.mobs[i]._listIndex = i
+    const near = this._candidates
     for (let i = 0; i < this.mobs.length; i++) {
       const a = this.mobs[i]
       if (!a.alive) continue
-      for (let j = i + 1; j < this.mobs.length; j++) {
-        const b = this.mobs[j]
-        if (!b.alive) continue
+      near.length = 0
+      this._mobGrid.query(a.position.x, a.position.z, minDist + MOB_GRID_SLACK, near)
+      if (near.length < 2) continue
+      near.sort(byListIndex)
+      for (let k = 0; k < near.length; k++) {
+        const b = near[k]
+        if (b._listIndex <= i || !b.alive) continue
         const dx = b.position.x - a.position.x
         const dz = b.position.z - a.position.z
         const dist = Math.hypot(dx, dz)
@@ -414,22 +465,24 @@ export class Simulation {
 
   // Faces each mob along its net movement this tick (seek plus separation
   // pushes), so a crowd doesn't visibly slide sideways. Cosmetic.
-  _faceMobMovement(mobStart) {
+  _faceMobMovement() {
     for (const mob of this.mobs) {
-      const start = mobStart.get(mob)
-      if (!start) continue
-      const dx = mob.position.x - start.x
-      const dz = mob.position.z - start.z
+      if (mob._tickStartX === undefined) continue
+      const dx = mob.position.x - mob._tickStartX
+      const dz = mob.position.z - mob._tickStartZ
       if (dx * dx + dz * dz > 1e-6) mob.mesh.rotation.y = Math.atan2(dx, -dz)
     }
   }
 
+  // Compacts this.mobs in place (no new array per tick).
   _cleanupDeadMobs() {
-    this.mobs = this.mobs.filter((mob) => {
-      if (mob.alive) return true
-      this.onUnitRemoved(mob)
-      return false
-    })
+    let kept = 0
+    for (let i = 0; i < this.mobs.length; i++) {
+      const mob = this.mobs[i]
+      if (mob.alive) this.mobs[kept++] = mob
+      else this.onUnitRemoved(mob)
+    }
+    this.mobs.length = kept
   }
 
   _spawnWaves(dt) {
@@ -444,12 +497,15 @@ export class Simulation {
         }
       }
     }
-    this._pendingSpawns = this._pendingSpawns.filter((spawn) => {
+    const pending = this._pendingSpawns
+    let kept = 0
+    for (let i = 0; i < pending.length; i++) {
+      const spawn = pending[i]
       spawn.at -= dt * 1000
-      if (spawn.at > 0) return true
-      this.spawnMob(spawn.team, spawn.lane)
-      return false
-    })
+      if (spawn.at > 0) pending[kept++] = spawn
+      else this.spawnMob(spawn.team, spawn.lane)
+    }
+    pending.length = kept
   }
 
   spawnMob(team, lane = 1) {
@@ -478,4 +534,8 @@ export class Simulation {
       }
     }
   }
+}
+
+function byListIndex(a, b) {
+  return a._listIndex - b._listIndex
 }

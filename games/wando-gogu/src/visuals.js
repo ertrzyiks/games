@@ -25,7 +25,7 @@ function familyFor(unitType) {
   return FAMILIES_BY_ID[modelAssignments[unitType]] ?? armor
 }
 
-// Dev-only live refetch (main.js's "Refresh Game Data" button, via
+// Dev-only live refetch (the dev menu's "Refresh Game Data" button, via
 // World.reloadModels) — modelAssignments.json's writes are deliberately
 // excluded from Vite's watcher (see vite.config.js), so this tab's own
 // static import of it never updates on its own. Mutates the existing

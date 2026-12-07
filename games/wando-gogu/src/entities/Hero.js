@@ -33,6 +33,8 @@ import { createPlayerShipMesh } from '../visuals.js'
 import { attachHealthBar } from '../healthbar.js'
 import { Loadout } from '../sim/Loadout.js'
 
+const _forward = new THREE.Vector3() // flyForward's scratch
+
 function clamp(v, lo, hi) {
   return Math.min(hi, Math.max(lo, v))
 }
@@ -137,13 +139,10 @@ export class Hero extends Unit {
     this.recomputeStats()
   }
 
-  getForwardVector() {
+  // Unit vector along the nose. Pass `out` to reuse a vector (hot paths).
+  getForwardVector(out = new THREE.Vector3()) {
     const cosPitch = Math.cos(this.pitch)
-    return new THREE.Vector3(
-      Math.sin(this.yaw) * cosPitch,
-      Math.sin(this.pitch),
-      -Math.cos(this.yaw) * cosPitch
-    )
+    return out.set(Math.sin(this.yaw) * cosPitch, Math.sin(this.pitch), -Math.cos(this.yaw) * cosPitch)
   }
 
   // Constant forward flight — steering only changes heading, never stops or
@@ -174,8 +173,7 @@ export class Hero extends Unit {
     this.pitch = clamp(this.pitch + this.steer.y * STEER_TURN_RATE * dt, -PITCH_LIMIT, PITCH_LIMIT)
 
     const speed = now < this.turboUntil ? this.speed * TURBO_SPEED_MULTIPLIER : this.speed
-    const forward = this.getForwardVector()
-    this.position.addScaledVector(forward, speed * dt)
+    this.position.addScaledVector(this.getForwardVector(_forward), speed * dt)
 
     const clampX = ARENA_HALF_WIDTH // the whole 3-lane playfield
     const clampZ = LANE_HALF * 1.1

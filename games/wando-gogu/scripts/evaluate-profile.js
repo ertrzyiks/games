@@ -25,6 +25,7 @@ import crypto from 'node:crypto'
 import { simulateMatch } from '../src/aiTrees/matchSim.js'
 import { computeFitness } from '../src/aiTrees/fitness.js'
 import { TEAM } from '../src/config.js'
+import { migrateTree } from '../src/aiTrees/schema.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(__dirname, '..')
@@ -79,7 +80,7 @@ to src/aiTrees/trainingLogs.json.`)
 function loadTreeRoot(id) {
   const file = path.join(TREES_DIR, `${id}.json`)
   if (!fs.existsSync(file)) throw new Error(`No such tree "${id}" (expected ${file})`)
-  return JSON.parse(fs.readFileSync(file, 'utf-8')).root
+  return migrateTree(JSON.parse(fs.readFileSync(file, 'utf-8'))).root
 }
 
 function loadProfile(profileId) {

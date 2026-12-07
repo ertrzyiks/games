@@ -4,6 +4,7 @@ import {
   PROJECTILE,
   PROJECTILE_RANGE_MULT,
   HIT_RADIUS_SCALE,
+  HIT_SPHERE,
   BOT_AIM,
   TARGET_VELOCITY_SMOOTHING,
 } from './config.js'
@@ -39,6 +40,10 @@ export function hitCenterOf(unit, out = new THREE.Vector3()) {
 export function effectiveHitRadius(unit) {
   return unit.hitRadius * (HIT_RADIUS_SCALE[unit.kind] ?? 1)
 }
+
+// The largest effectiveHitRadius any unit kind has — bounds the area a
+// projectile segment can hit something in.
+const MAX_HIT_REACH = Math.max(...Object.entries(HIT_SPHERE).map(([kind, s]) => s.radius * (HIT_RADIUS_SCALE[kind] ?? 1)))
 
 export function createProjectileSystem(world) {
   const active = []
@@ -118,7 +123,6 @@ export function createProjectileSystem(world) {
   function update(dt, now) {
     sampleVelocities(dt)
     if (!active.length) return
-    const targets = world.allAlive()
     for (let i = active.length - 1; i >= 0; i--) {
       const p = active[i]
       p.now = now
@@ -127,9 +131,17 @@ export function createProjectileSystem(world) {
       _seg.copy(p.velocity).setLength(travel)
       const segLenSq = _seg.lengthSq()
 
+      // Only units near this tick's segment can be hit: a circle around its
+      // midpoint covering the whole segment plus the largest hit reach.
+      const targets = world.candidatesNear(
+        p.position.x + _seg.x / 2,
+        p.position.z + _seg.z / 2,
+        travel / 2 + p.radius + MAX_HIT_REACH
+      )
       let best = null
       let bestT = Infinity
-      for (const u of targets) {
+      for (let k = 0; k < targets.length; k++) {
+        const u = targets[k]
         if (u.team === p.team || !u.alive) continue
         hitCenterOf(u, _center)
         _toC.subVectors(_center, p.position)

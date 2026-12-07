@@ -3,12 +3,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { migrateTree } from '../src/aiTrees/schema.js'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const TREES_DIR = path.join(ROOT, 'src/aiTrees/trees')
 
 export function readTree(id) {
-  return JSON.parse(fs.readFileSync(path.join(TREES_DIR, `${id}.json`), 'utf-8'))
+  return migrateTree(JSON.parse(fs.readFileSync(path.join(TREES_DIR, `${id}.json`), 'utf-8')))
 }
 
 export function allTrees() {

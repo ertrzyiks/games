@@ -77,7 +77,7 @@ export class World extends Simulation {
 
   // Copies every living unit's simulation position onto its mesh. Dead
   // units are skipped: their meshes are hidden, or (the player) animated
-  // by main.js's crash sequence.
+  // by game/pilotCamera.js's crash sequence.
   syncMeshes() {
     for (const unit of this.allAlive()) unit.syncMesh()
   }

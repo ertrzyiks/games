@@ -436,7 +436,7 @@ export const MODULE_CATALOG = [
 
 // Threat Scanner — a default feature of every aircraft, not a shop module:
 // enemy heroes within this distance of Wando get a [ ] bracket drawn around
-// them on screen (main.js projects them, hud.js draws them).
+// them on screen (game/targeting.js projects them, hud/reticle.js draws them).
 export const SCANNER_RANGE = 140
 
 // How close to her own base the player needs to be for the shop to open.
@@ -452,7 +452,7 @@ export const NEARBY_KILL_RADIUS = 30
 export const NEARBY_KILL_SHARE = 0.5
 
 // Event log — stored entries capped here (World.js's _logKill); the HUD
-// only ever displays the last handful anyway (see hud.js's MAX_LOG_LINES).
+// only ever displays the last handful anyway (see hud/eventLog.js's MAX_LOG_LINES).
 export const MAX_LOG_ENTRIES = 50
 
 // There's no "ace" unit kind — every hero (ally or enemy, player or
