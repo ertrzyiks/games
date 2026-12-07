@@ -83,7 +83,7 @@ function playerFireLine(unit, aimRay) {
   return { origin: aimRay.origin.clone().addScaledVector(forward, Math.max(0, depth)), forward }
 }
 
-// Manual fire for the player's hero — called from main.js's fire button
+// Manual fire for the player's hero — called from game/playerControls.js's fire button
 // (or auto-fire), a fixed forward-firing gun: no auto-aim, no bending
 // toward a target. Each trigger pull launches a twin stream of real
 // projectiles (projectiles.js) from left/right of the crosshair line,
