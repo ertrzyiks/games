@@ -14,63 +14,57 @@
           {
             "id": "n17",
             "type": "action",
+            "block": "attack",
             "params": {
-              "radius": 90,
+              "radiusMode": "withinAttackRange",
               "unitType": "hero",
-              "attackingKind": "any"
-            },
-            "block": "acquire-nearest-enemy"
+              "attackingKind": "any",
+              "hpBelowPct": "100"
+            }
           },
           {
             "id": "n8",
             "type": "action",
+            "block": "attack",
             "params": {
-              "radius": 100000,
+              "radiusMode": "withinAttackRange",
               "unitType": "any",
-              "attackingKind": "any"
-            },
-            "block": "acquire-nearest-enemy"
-          }
-        ]
-      },
-      {
-        "id": "n14",
-        "type": "selector",
-        "params": {},
-        "children": [
-          {
-            "id": "n15",
-            "type": "action",
-            "params": {},
-            "block": "basic-attack"
+              "attackingKind": "any",
+              "hpBelowPct": "100"
+            }
           },
           {
             "id": "n9",
             "type": "action",
+            "block": "move",
             "params": {
-              "which": "target",
+              "radiusMode": "unlimited",
+              "unitType": "any",
+              "attackingKind": "any",
+              "hpBelowPct": "100",
               "orbit": "true",
               "orbitDistanceFrac": 0.6,
               "steerGain": 2.5
-            },
-            "block": "seek"
+            }
           }
         ]
+      },
+      {
+        "id": "n15",
+        "type": "action",
+        "block": "fly-forward",
+        "params": {}
       }
     ]
   },
   "layout": {
     "n15": {
-      "x": 540,
-      "y": 364
+      "x": 310,
+      "y": 455
     },
     "n9": {
       "x": 540,
       "y": 442
-    },
-    "n14": {
-      "x": 310,
-      "y": 455
     },
     "n8": {
       "x": 540,

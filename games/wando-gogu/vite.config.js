@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import crypto from 'node:crypto'
 import { simulateMatch } from './src/aiTrees/matchSim.js'
 import { computeFitness } from './src/aiTrees/fitness.js'
+import { validateTree } from './src/aiTrees/validate.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const TREES_DIR = path.resolve(__dirname, 'src/aiTrees/trees')
@@ -42,7 +43,7 @@ function loadProfileById(profileId) {
 function buildEvalAssignments(profile) {
   const defaults = JSON.parse(fs.readFileSync(ASSIGNMENTS_PATH, 'utf-8'))
   // Each assignments.json slot is an array of every enabled tree id (the
-  // game picks one at random per unit — World.js's _pickTree); "the
+  // game picks one at random per unit — Simulation.pickTree); "the
   // default" for a single-tree baseline lineup is just the first one.
   const defaultTrees = Object.fromEntries(SIM_SLOTS.map((slot) => [slot, loadTreeRootById(defaults[slot]?.[0])]))
   return {
@@ -277,6 +278,10 @@ function aiTreesApiPlugin() {
             }
             if (req.method === 'PUT') {
               const body = await readJsonBody(req)
+              // Refuse a tree the game couldn't run (unknown block, bad
+              // param) instead of saving it — see src/aiTrees/validate.js.
+              const errors = validateTree(body)
+              if (errors.length) return sendJson(res, 400, { error: 'invalid tree', errors })
               fs.writeFileSync(filePath, JSON.stringify(body, null, 2) + '\n')
               return sendJson(res, 200, { ok: true })
             }

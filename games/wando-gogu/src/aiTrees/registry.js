@@ -9,11 +9,21 @@ for (const tree of Object.values(treeModules)) {
   TREES_BY_ID[tree.id] = tree
 }
 import assignments from './assignments.json'
+import { validateTree } from './validate.js'
+
+// Dev builds flag a tree that no longer matches the block catalog (its
+// units would silently do nothing); the save endpoint refuses new ones.
+if (import.meta.env?.DEV) {
+  for (const tree of Object.values(TREES_BY_ID)) {
+    const errors = validateTree(tree)
+    if (errors.length) console.warn(`AI tree "${tree.id}" is invalid:\n  ${errors.join('\n  ')}`)
+  }
+}
 
 // unitType: 'mob' | 'tower' | 'hero' (see assignments.json) ->
 // every tree currently enabled for it, as root nodes. More than one is
 // normal — editor.html's unit-profile page lets any number be enabled per
-// slot; the caller (World.js's _pickTree) picks one at random per unit
+// slot; the caller (Simulation.pickTree) picks one at random per unit
 // instance, not here, so a single resolved list can be reused for a
 // whole mob wave instead of re-picking per id.
 export function getTreesForUnitType(unitType) {
