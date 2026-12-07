@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { validateTree } from '../src/aiTrees/validate.js'
+import { migrateTree, TREE_SCHEMA_VERSION } from '../src/aiTrees/schema.js'
 import { allTrees } from './helpers.js'
 
 for (const { file, tree } of allTrees()) {
@@ -20,4 +21,19 @@ test('the validator reports unknown blocks and bad params', () => {
     ],
   })
   assert.equal(errors.length, 4, errors.join('\n'))
+})
+
+test('unversioned trees are migrated to the current schema without mutating the input', () => {
+  const old = { id: 't', name: 'T', root: { id: 'n1', type: 'all', children: [] } }
+  const migrated = migrateTree(old)
+  assert.equal(migrated.schemaVersion, TREE_SCHEMA_VERSION)
+  assert.equal(old.schemaVersion, undefined)
+  assert.deepEqual(validateTree(migrated), [])
+  assert.equal(migrateTree(migrated), migrated) // already current: returned as is
+})
+
+test('a tree from a newer schema is refused, and a stale one fails validation', () => {
+  assert.throws(() => migrateTree({ schemaVersion: TREE_SCHEMA_VERSION + 1, id: 'x', root: {} }))
+  const stale = validateTree({ id: 't', root: { id: 'n1', type: 'all' } })
+  assert.match(stale.join('\n'), /schemaVersion/)
 })

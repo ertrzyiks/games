@@ -27,6 +27,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { TREE_SCHEMA_VERSION } from '../src/aiTrees/schema.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(__dirname, '..')
@@ -163,7 +164,7 @@ for (const [unitType, { treeIdPrefix, label, build }] of Object.entries(UNIT_TYP
   for (const category of ['defensive', 'offensive', 'objective']) {
     const treeId = `${treeIdPrefix}-${category}`
     const name = `${label} — ${CATEGORY_LABEL[category]}`
-    const tree = { id: treeId, name, root: build(category) }
+    const tree = { schemaVersion: TREE_SCHEMA_VERSION, id: treeId, name, root: build(category) }
     fs.writeFileSync(path.join(TREES_DIR, `${treeId}.json`), JSON.stringify(tree, null, 2) + '\n')
     profiles.push({
       id: treeId,

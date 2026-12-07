@@ -4,12 +4,14 @@
 // — only editor.html's dev-server API (see vite.config.js) ever writes
 // these files; the game just reads whatever was last committed.
 const treeModules = import.meta.glob('./trees/*.json', { eager: true, import: 'default' })
-const TREES_BY_ID = {}
-for (const tree of Object.values(treeModules)) {
-  TREES_BY_ID[tree.id] = tree
-}
 import assignments from './assignments.json'
 import { validateTree } from './validate.js'
+import { migrateTree } from './schema.js'
+
+const TREES_BY_ID = {}
+for (const tree of Object.values(treeModules)) {
+  TREES_BY_ID[tree.id] = migrateTree(tree)
+}
 
 // Dev builds flag a tree that no longer matches the block catalog (its
 // units would silently do nothing); the save endpoint refuses new ones.

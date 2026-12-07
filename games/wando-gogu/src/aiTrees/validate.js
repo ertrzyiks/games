@@ -4,16 +4,23 @@
 // Used by the editor's save endpoint (vite.config.js), the game's tree
 // registry (dev warning) and the test suite.
 import { BLOCK_CATALOG, CONDITIONS, ACTIONS } from './blockLibrary.js'
+import { TREE_SCHEMA_VERSION } from './schema.js'
 
 const CATALOG_BY_ID = Object.fromEntries(BLOCK_CATALOG.map((b) => [b.id, b]))
 const COMPOSITES = new Set(BLOCK_CATALOG.filter((b) => b.kind === 'composite').map((b) => b.id))
 
 // Returns a list of human-readable problems; empty means valid. Accepts a
-// whole tree file ({ id, name, root }) or a bare root node.
+// whole tree file ({ schemaVersion, id, name, root }) or a bare root node;
+// a whole file must be at the current schema version (run it through
+// schema.js's migrateTree first).
 export function validateTree(tree) {
   const errors = []
-  const root = tree && 'root' in tree ? tree.root : tree
+  const isFile = tree && typeof tree === 'object' && 'root' in tree
+  const root = isFile ? tree.root : tree
   if (!root || typeof root !== 'object') return ['tree has no root node']
+  if (isFile && tree.schemaVersion !== TREE_SCHEMA_VERSION) {
+    errors.push(`schemaVersion is ${JSON.stringify(tree.schemaVersion)}, expected ${TREE_SCHEMA_VERSION}`)
+  }
   const seenIds = new Set()
 
   function visit(node, path) {

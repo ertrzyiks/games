@@ -1,4 +1,5 @@
 {
+  "schemaVersion": 1,
   "id": "mob-default",
   "name": "Mob — Chase and Attack",
   "root": {
