@@ -1,3 +1,4 @@
+import { random } from '../rng.js'
 import * as THREE from 'three'
 import { Unit } from './Unit.js'
 import { MOB_STATS, BASE_Z, LANE_WIDTH, LANE_X, LANE_BRANCH_DIST, otherTeam } from '../config.js'
@@ -36,7 +37,7 @@ export class Mob extends Unit {
   }
 
   followTerrain() {
-    this.mesh.position.y = this.groundLift + terrainHeightAt(this.mesh.position.x, this.mesh.position.z)
+    this.position.y = this.groundLift + terrainHeightAt(this.position.x, this.position.z)
   }
 
   // Three legs, so side-lane mobs don't cut diagonally across the map from
@@ -48,7 +49,7 @@ export class Mob extends Unit {
     const ownZ = BASE_Z[this.team]
     const enemyZ = BASE_Z[otherTeam(this.team)]
     const forward = Math.sign(enemyZ - ownZ)
-    const { x, z } = this.mesh.position
+    const { x, z } = this.position
     const progress = (z - ownZ) * forward // distance travelled from own base
     const entryZ = ownZ + forward * LANE_BRANCH_DIST
     const exitZ = enemyZ - forward * LANE_BRANCH_DIST
@@ -63,5 +64,5 @@ export class Mob extends Unit {
 // A marching line within lane `lane` (index into LANE_X), jittered sideways
 // so a wave doesn't walk single file.
 export function randomLaneX(lane = 1) {
-  return LANE_X[lane] + (Math.random() - 0.5) * (LANE_WIDTH * 0.6)
+  return LANE_X[lane] + (random() - 0.5) * (LANE_WIDTH * 0.6)
 }

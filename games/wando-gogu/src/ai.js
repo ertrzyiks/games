@@ -1,3 +1,4 @@
+import { random } from './rng.js'
 import * as THREE from 'three'
 import {
   PROJECTILE,
@@ -217,7 +218,7 @@ function bounceOffCollision(unit, obstacle, now) {
   if (away.lengthSq() < 1e-6) {
     // Exact overlap (rare): pick an arbitrary clear direction rather than
     // leaving her pointed nowhere.
-    away.set(Math.random() - 0.5, 0, Math.random() - 0.5)
+    away.set(random() - 0.5, 0, random() - 0.5)
   }
   away.normalize()
   const awayYaw = Math.atan2(away.x, -away.z)
@@ -227,6 +228,6 @@ function bounceOffCollision(unit, obstacle, now) {
   unit.bounceFromYaw = unit.yaw
   unit.bounceToYaw = unit.yaw + clampedDelta
   unit.bounceStart = now
-  unit.mesh.position.addScaledVector(away, COLLISION_BOUNCE_KNOCKBACK)
+  unit.position.addScaledVector(away, COLLISION_BOUNCE_KNOCKBACK)
   unit.actionLockedUntil = now + COLLISION_ATTACK_LOCKOUT_MS
 }

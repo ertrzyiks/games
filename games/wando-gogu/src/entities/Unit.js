@@ -1,9 +1,9 @@
-import * as THREE from 'three'
-import { SHIELD_DAMAGE_REDUCTION, TOWER_PROTECTED_DAMAGE_REDUCTION } from '../config.js'
+import { SHIELD_DAMAGE_REDUCTION, TOWER_PROTECTED_DAMAGE_REDUCTION, HIT_SPHERE } from '../config.js'
 
 // Shared base for every combat entity (hero, mob, tower, base). Holds game
-// state; the Three.js mesh is a plain property, not inherited — see
-// .scratch/wando-gogu-arts/map.md for the overall design.
+// state, including its own `position`; the Three.js mesh is only a view of
+// it, copied over by syncMesh() once per frame (World.update). Gameplay
+// code reads and writes `unit.position`, never `unit.mesh.position`.
 export class Unit {
   constructor({ team, kind, hp, damage, attackRange, attackIntervalMs, aimMs = 0, mesh, speed = 0 }) {
     this.team = team
@@ -24,17 +24,15 @@ export class Unit {
     // see TOWER_STATS.aimMs for the one case that telegraphs.
     this.aimMs = aimMs
     this.mesh = mesh
-    // The mesh's own bounding sphere — projectiles.js tests every shot's
-    // path against it (radius scaled per kind by config.js's
-    // HIT_RADIUS_SCALE), so a big target (a tower or base is much wider
-    // than a hero/mob) is genuinely easier to hit than a small one.
-    // hitCenterY is the sphere center's height above mesh.position (models
-    // aren't centered on their origin), which is also where shots are aimed
-    // and fired from. Computed generically from whatever mesh/group was
-    // built, so it never needs manual upkeep if a visual changes size.
-    const hitSphere = new THREE.Box3().setFromObject(mesh).getBoundingSphere(new THREE.Sphere())
-    this.hitRadius = hitSphere.radius
-    this.hitCenterY = hitSphere.center.y - mesh.position.y
+    // Starts wherever the subclass placed the mesh, then owns it from here.
+    this.position = mesh.position.clone()
+    // projectiles.js tests every shot's path against this sphere (radius
+    // scaled per kind by HIT_RADIUS_SCALE), so a big target is genuinely
+    // easier to hit. hitCenterY is the center's height above `position`,
+    // which is also where shots are aimed and fired from. From config
+    // (HIT_SPHERE), not the model — see there.
+    this.hitRadius = HIT_SPHERE[kind]?.radius ?? 1
+    this.hitCenterY = HIT_SPHERE[kind]?.centerY ?? 0
     this.speed = speed
     this.alive = true
     // Set the moment a shot actually fires (not when aiming starts) — the
@@ -74,8 +72,10 @@ export class Unit {
     this.damageReductionUntil = 0
   }
 
-  get position() {
-    return this.mesh.position
+  // Copies simulation state onto the mesh. Rotation stays owned by the
+  // mesh (it is purely visual), so only position is copied.
+  syncMesh() {
+    this.mesh.position.copy(this.position)
   }
 
   distanceTo(other) {
@@ -97,13 +97,9 @@ export class Unit {
   // this stays permissive) and is recorded on every hit, not just the killing
   // one, so by the time HP reaches 0 it already reflects whoever landed it —
   // World.js uses this to credit gold only for the player's own kills.
-  // `now` defaults to performance.now() for any caller that predates this
-  // param, but every real call site threads its own already-in-scope `now`
-  // through instead — reading the wall clock here directly (rather than
-  // trusting the tick's own timestamp) is what breaks a fast-forwarded
-  // headless simulation, where simulated time and real elapsed time diverge
-  // (see aiTrees/matchSim.js).
-  takeDamage(amount, attacker, now = performance.now()) {
+  // `now` is required: always the tick's own timestamp, never the wall
+  // clock, so a fast-forwarded headless match behaves like the live game.
+  takeDamage(amount, attacker, now) {
     if (!this.alive || this.invulnerable) return
     this.lastDamagedBy = attacker
     if (this.defense > 0) amount *= 1 - this.defense

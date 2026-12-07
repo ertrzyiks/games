@@ -1,5 +1,7 @@
 // Wando & Gogu: ARTS — simplified 3D MOBA-lite. See .scratch/wando-gogu-arts/map.md.
 
+import { random } from './rng.js'
+
 export const TEAM = {
   ALLY: 'ally',
   ENEMY: 'enemy',
@@ -48,9 +50,9 @@ export const WANDO_SPAWN_FORWARD_MIN = 5
 export const WANDO_SPAWN_FORWARD_MAX = 11
 export function randomHeroSpawn(team) {
   const baseZ = BASE_Z[team]
-  const forward = WANDO_SPAWN_FORWARD_MIN + Math.random() * (WANDO_SPAWN_FORWARD_MAX - WANDO_SPAWN_FORWARD_MIN)
+  const forward = WANDO_SPAWN_FORWARD_MIN + random() * (WANDO_SPAWN_FORWARD_MAX - WANDO_SPAWN_FORWARD_MIN)
   return {
-    x: (Math.random() - 0.5) * WANDO_SPAWN_X_SPREAD,
+    x: (random() - 0.5) * WANDO_SPAWN_X_SPREAD,
     z: baseZ - Math.sign(baseZ) * forward,
   }
 }
@@ -131,9 +133,21 @@ export const PROJECTILE = {
   base: { speed: 55, radius: 0.4 },
 }
 export const PROJECTILE_RANGE_MULT = 1.5
-// The mesh's bounding sphere (Unit.hitRadius) is generous for flat ships —
-// wingtips and tail push it out well past the hull — so projectile hits
-// shrink it per kind. Lower = a tighter, more precise target.
+// Each kind's hit sphere — gameplay data, deliberately not measured from
+// the 3D model, so swapping or restyling a model (gallery.html, the ship
+// picker) never changes how hard a unit is to hit. `radius` is the sphere
+// before HIT_RADIUS_SCALE; `centerY` is its center's height above the
+// unit's position. Values were measured from the default models on
+// 2026-12-07, so hit behavior is unchanged from when they were derived.
+export const HIT_SPHERE = {
+  hero: { radius: 1.76, centerY: 0.2 },
+  mob: { radius: 1.15, centerY: 0.2 },
+  tower: { radius: 4.28, centerY: 0.3 },
+  base: { radius: 6.33, centerY: 1.18 },
+}
+// The hit sphere is generous for flat ships — wingtips and tail push it
+// out well past the hull — so projectile hits shrink it per kind. Lower =
+// a tighter, more precise target.
 export const HIT_RADIUS_SCALE = { hero: 0.7, mob: 0.8, tower: 0.85, base: 0.85 }
 
 // Bot aim error (bot heroes, mobs, towers, bases — everything that isn't
@@ -446,3 +460,4 @@ export const MAX_LOG_ENTRIES = 50
 // same per-level growth below; only its assigned AI tree can make one
 // hero behave more aggressively than another (see World.js's treeFor,
 // Hero.js's aiTreeKey, src/aiTrees/trees/ace-default.json).
+

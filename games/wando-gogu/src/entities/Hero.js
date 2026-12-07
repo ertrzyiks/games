@@ -23,8 +23,6 @@ import {
   LEVEL_UP_ATTACK_PER_LEVEL,
   LEVEL_UP_DEFENSE_PER_LEVEL,
   LEVEL_UP_SPEED_PER_LEVEL,
-  MAX_LEVEL,
-  xpForLevel,
   randomHeroSpawn,
   COLLISION_BOUNCE_TURN_MS,
   SHIP_ARCHETYPES,
@@ -33,6 +31,7 @@ import {
 } from '../config.js'
 import { createPlayerShipMesh } from '../visuals.js'
 import { attachHealthBar } from '../healthbar.js'
+import { Loadout } from '../sim/Loadout.js'
 
 function clamp(v, lo, hi) {
   return Math.min(hi, Math.max(lo, v))
@@ -77,45 +76,34 @@ export class Hero extends Unit {
     this.role = role
     this.isPlayer = isPlayer
     // 'ace' vs 'hero' (the default) is purely a reward/spawn-role label —
-    // World.js's addHero reads it for the gold/xp payout on death and
+    // Simulation's isMainHero reads it for the gold/xp payout on death and
     // main.js reads it to spawn the roaming enemy hero. It no longer picks
     // a different tree pool: every non-player hero draws from the same
-    // assignments.json 'hero' slot (see World.js's _pickTree), regardless
+    // assignments.json 'hero' slot (see Simulation.pickTree), regardless
     // of this value. Unused for an isPlayer hero, which World.treeFor
     // special-cases to no tree (she's piloted).
     this.aiTreeKey = aiTreeKey
-    if (isPlayer) {
-      this.attackRange = WANDO_ATTACK_RANGE
-      this.attackIntervalMs = WANDO_ATTACK_INTERVAL_MS
-      this.damage = WANDO_DAMAGE
-      this.speed = WANDO_SPEED
-      // Progression state — level/modules only ever apply to the player.
-      // baseMaxHp is the level-1/no-modules HP, recomputeStats adds bonus
-      // max HP from utility modules on top of it.
-      this.baseMaxHp = stats.hp
-      this.cooldownReduction = 0
-      this.goldGainBonus = 0
-      // Set by applyShipArchetype once shipPicker.js resolves — null
-      // (treated as a no-op/1x multiplier) until then.
-      this.shipArchetype = null
-    } else {
-      // Wando already has a dedicated HP bar in the HUD.
-      attachHealthBar(this, 1.6)
-      // Every AI-controlled hero levels up from kills the same way (see
-      // addXp/recomputeLeveledStats below, World.js's awardHeroXp) — no
-      // modules/shop, since there's no purchasing decision for an AI to
-      // make, just the same flat per-level growth the player gets.
-      this.xp = 0
-      this.level = 1
-    }
-    if (!isPlayer) {
-      // Bot heroes fly like the player (their own decision tree —
-      // aiTrees/trees/bot-hero-default.json — flies them via flyForward
-      // the same way) — see config.js's
-      // BOT_HERO_MIN_SPEED/BOT_HERO_MIN_ATTACK_RANGE.
-      this.speed = Math.max(this.speed, BOT_HERO_MIN_SPEED)
-      this.attackRange = Math.max(this.attackRange, BOT_HERO_MIN_ATTACK_RANGE)
-    }
+    // Level-1, no-module stats that levels and modules build on (see
+    // recomputeStats). The player flies Wando's gunship stats; AI heroes
+    // use their role's, raised to the minimum speed/range a flier needs
+    // (config.js's BOT_HERO_MIN_SPEED/BOT_HERO_MIN_ATTACK_RANGE).
+    this.baseProfile = isPlayer
+      ? { damage: WANDO_DAMAGE, speed: WANDO_SPEED, attackIntervalMs: WANDO_ATTACK_INTERVAL_MS, attackRange: WANDO_ATTACK_RANGE, maxHp: stats.hp }
+      : {
+          damage: stats.damage,
+          speed: Math.max(stats.speed, BOT_HERO_MIN_SPEED),
+          attackIntervalMs: stats.attackIntervalMs,
+          attackRange: Math.max(stats.attackRange, BOT_HERO_MIN_ATTACK_RANGE),
+          maxHp: stats.hp,
+        }
+    // Gold, XP, level, modules and ability tiers (sim/Loadout.js). The
+    // player must unlock rocket/turbo/shield with ability points.
+    this.loadout = new Loadout({ abilitiesMustBeUnlocked: isPlayer })
+    // Set by applyShipArchetype once the player picks a ship — null (1x)
+    // until then, and always for AI heroes.
+    this.shipArchetype = null
+    // The player has a dedicated HP bar in the HUD instead.
+    if (!isPlayer) attachHealthBar(this, 1.6)
     this.spawnPoint = new THREE.Vector3(spawnX, mesh.position.y, spawnZ)
     this.ability = HERO_ABILITY[role]
     this.lastAbilityAt = -Infinity
@@ -146,6 +134,7 @@ export class Hero extends Unit {
     this.yaw = team === TEAM.ALLY ? 0 : Math.PI
     this.pitch = 0
     this.steer = { x: 0, y: 0 } // set every frame by input.js's steering controller
+    this.recomputeStats()
   }
 
   getForwardVector() {
@@ -186,67 +175,63 @@ export class Hero extends Unit {
 
     const speed = now < this.turboUntil ? this.speed * TURBO_SPEED_MULTIPLIER : this.speed
     const forward = this.getForwardVector()
-    this.mesh.position.addScaledVector(forward, speed * dt)
+    this.position.addScaledVector(forward, speed * dt)
 
     const clampX = ARENA_HALF_WIDTH // the whole 3-lane playfield
     const clampZ = LANE_HALF * 1.1
-    this.mesh.position.x = clamp(this.mesh.position.x, -clampX, clampX)
-    this.mesh.position.y = clamp(this.mesh.position.y, ALTITUDE_MIN, ALTITUDE_MAX)
-    this.mesh.position.z = clamp(this.mesh.position.z, -clampZ, clampZ)
+    this.position.x = clamp(this.position.x, -clampX, clampX)
+    this.position.y = clamp(this.position.y, ALTITUDE_MIN, ALTITUDE_MAX)
+    this.position.z = clamp(this.position.z, -clampZ, clampZ)
     this.faceForward()
   }
 
-  // Player only. Recomputed from scratch (not incrementally adjusted) every
-  // time level or equipped modules change, so stacking never compounds
-  // oddly — level/module bonuses always add onto the same fixed base
-  // values, never onto whatever the previous recompute left behind.
-  // `equippedModules` is World's { cannon, armor, engine, utility: [...] }.
-  // Applies a starting-ship archetype's stat multipliers (config.js's
-  // SHIP_ARCHETYPES, keyed by visuals.js family.id) — called once from
-  // main.js right after shipPicker.js resolves. Updates baseMaxHp
-  // directly (recomputeStats reads it, same as a module's bonusMaxHp
-  // would) and stashes the archetype for recomputeStats's attack/speed
-  // base to read too; callers must call recomputeStats again afterward to
-  // actually apply it.
+  get level() {
+    return this.loadout.level
+  }
+
+  get xp() {
+    return this.loadout.xp
+  }
+
+  // Applies a starting-ship archetype's multipliers (config.js's
+  // SHIP_ARCHETYPES, keyed by visuals.js family.id) to the base profile —
+  // called once when the player picks a ship. Level growth and modules
+  // still add the same flat amounts on top.
   applyShipArchetype(familyId) {
     const arch = SHIP_ARCHETYPES[familyId]
     if (!arch) return
     this.shipArchetype = arch
-    this.baseMaxHp = HERO_STATS[HERO_ROLES.VANGUARD].hp * arch.hpMult
+    this.recomputeStats()
   }
 
-  recomputeStats(level, equippedModules) {
-    const levelsGained = level - 1
-    // Only the *starting* point scales with the chosen ship archetype —
-    // per-level growth stays the same flat amount for everyone.
+  // Every stat from scratch: base profile (scaled by the ship archetype),
+  // plus flat per-level growth, plus equipped modules. Recomputed whole on
+  // every change so bonuses never compound. Same rules for every hero.
+  recomputeStats() {
+    const base = this.baseProfile
     const arch = this.shipArchetype
-    let attack = WANDO_DAMAGE * (arch?.damageMult ?? 1) + levelsGained * LEVEL_UP_ATTACK_PER_LEVEL
+    const levelsGained = this.loadout.level - 1
+    let attack = base.damage * (arch?.damageMult ?? 1) + levelsGained * LEVEL_UP_ATTACK_PER_LEVEL
     let defense = levelsGained * LEVEL_UP_DEFENSE_PER_LEVEL
-    let speed = WANDO_SPEED * (arch?.speedMult ?? 1) + levelsGained * LEVEL_UP_SPEED_PER_LEVEL
+    let speed = base.speed * (arch?.speedMult ?? 1) + levelsGained * LEVEL_UP_SPEED_PER_LEVEL
+    // Level-1/no-module max HP, which the HUD's bar shows module bonus on top of.
+    this.baseMaxHp = base.maxHp * (arch?.hpMult ?? 1)
     let bonusMaxHp = 0
     let cooldownReduction = 0
     let goldGainBonus = 0
     let fireRateReduction = 0
 
-    // Level-only values, before any module bonuses — the HUD's stats panel
-    // shows "base + bonus" (bonus = final value - this), so caps applied
-    // below are reflected in the bonus part.
+    // Level-only values, before module bonuses — the HUD's stats panel
+    // shows "base + bonus".
     this.baseStats = {
       damage: attack,
       defense: Math.min(0.75, defense),
       speed,
-      attackIntervalMs: WANDO_ATTACK_INTERVAL_MS,
+      attackIntervalMs: base.attackIntervalMs,
       maxHp: this.baseMaxHp,
     }
 
-    const modules = [
-      equippedModules.cannon,
-      equippedModules.armor,
-      equippedModules.engine,
-      ...equippedModules.utility,
-    ]
-    for (const mod of modules) {
-      if (!mod) continue
+    for (const mod of this.loadout.equippedList()) {
       attack += mod.attack || 0
       defense += mod.defense || 0
       speed += mod.speed || 0
@@ -259,40 +244,20 @@ export class Hero extends Unit {
     this.damage = attack
     this.defense = Math.min(0.75, defense) // cap so damage can never hit ~0
     this.speed = speed
+    this.attackRange = base.attackRange
     this.cooldownReduction = Math.min(0.75, cooldownReduction)
     this.goldGainBonus = goldGainBonus
     // Cap so a stacked bonus can never shrink the interval anywhere near 0.
-    this.attackIntervalMs = WANDO_ATTACK_INTERVAL_MS * (1 - Math.min(0.75, fireRateReduction))
+    this.attackIntervalMs = base.attackIntervalMs * (1 - Math.min(0.75, fireRateReduction))
 
     const newMaxHp = this.baseMaxHp + bonusMaxHp
     this.hp += newMaxHp - this.maxHp // grow/shrink current HP by the same delta
     this.maxHp = newMaxHp
   }
 
-  // Every AI-controlled hero's mirror of recomputeStats above — same
-  // per-level growth rates (LEVEL_UP_ATTACK_PER_LEVEL/DEFENSE/SPEED) off
-  // its own role's base stats instead of Wando's, called from addXp below
-  // on level-up. No modules (no shop for an AI to buy from) and, like the
-  // player's own level-up, no maxHp growth either — max HP only ever
-  // grows from a module.
-  recomputeLeveledStats() {
-    const base = HERO_STATS[this.role]
-    const levelsGained = this.level - 1
-    this.damage = base.damage + levelsGained * LEVEL_UP_ATTACK_PER_LEVEL
-    this.defense = Math.min(0.75, levelsGained * LEVEL_UP_DEFENSE_PER_LEVEL)
-    this.speed = base.speed + levelsGained * LEVEL_UP_SPEED_PER_LEVEL
-  }
-
-  // World.js's awardHeroXp credits this on a kill/assist, generalized from
-  // what used to be ace-only progression — any non-player hero (whichever
-  // tree it runs) can level up this way.
+  // Kill/assist XP (Simulation's rewards) and the Tome of Experience.
   addXp(amount) {
-    this.xp += amount
-    while (this.level < MAX_LEVEL && this.xp >= xpForLevel(this.level)) {
-      this.xp -= xpForLevel(this.level)
-      this.level += 1
-    }
-    this.recomputeLeveledStats()
+    if (this.loadout.addXp(amount) > 0) this.recomputeStats()
   }
 
   canUseAbility(now) {
@@ -320,8 +285,8 @@ export class Hero extends Unit {
       }
       case HERO_ROLES.SKIRMISHER:
         if (target) {
-          this.mesh.position.x = target.position.x
-          this.mesh.position.z = target.position.z
+          this.position.x = target.position.x
+          this.position.z = target.position.z
           target.takeDamage(this.ability.bonusDamage, this, now)
         }
         break
@@ -336,7 +301,7 @@ export class Hero extends Unit {
     return new THREE.Vector3(0, 0, BASE_Z[otherTeam(this.team)])
   }
 
-  die(now = performance.now()) {
+  die(now) {
     super.die(now)
     this.deadUntil = now + RESPAWN_MS
     this.mesh.visible = false
@@ -352,7 +317,7 @@ export class Hero extends Unit {
     // rule for the player and every AI hero alike, no exceptions.
     const spot = randomHeroSpawn(this.team)
     this.spawnPoint.set(spot.x, this.spawnPoint.y, spot.z)
-    this.mesh.position.set(this.spawnPoint.x, this.spawnPoint.y, this.spawnPoint.z)
+    this.position.copy(this.spawnPoint)
     this.yaw = this.team === TEAM.ALLY ? 0 : Math.PI
     this.pitch = 0
     this.turboUntil = 0

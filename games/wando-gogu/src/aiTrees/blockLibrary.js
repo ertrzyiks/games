@@ -16,8 +16,9 @@
 // category, param schema) so the editor's palette and this runtime registry
 // can never drift apart — the catalog IS the source of truth for what
 // exists; CONDITIONS/ACTIONS just supply the implementation per id.
+import { random } from '../rng.js'
 import * as THREE from 'three'
-import { fireRocket, activateTurbo, steerToward } from '../ai.js'
+import { steerToward } from '../ai.js'
 import { unitAttack } from '../projectiles.js'
 
 export const STATUS = { SUCCESS: 'success', FAILURE: 'failure' }
@@ -25,14 +26,14 @@ const bool = (ok) => (ok ? STATUS.SUCCESS : STATUS.FAILURE)
 const WORLD_UP = new THREE.Vector3(0, 1, 0)
 
 function moveToward(unit, dest, dt) {
-  const dx = dest.x - unit.mesh.position.x
-  const dz = dest.z - unit.mesh.position.z
+  const dx = dest.x - unit.position.x
+  const dz = dest.z - unit.position.z
   const dist = Math.hypot(dx, dz)
   if (dist < 0.05) return
   unit.mesh.rotation.y = Math.atan2(dx, -dz)
   const step = Math.min(dist, unit.speed * dt)
-  unit.mesh.position.x += (dx / dist) * step
-  unit.mesh.position.z += (dz / dist) * step
+  unit.position.x += (dx / dist) * step
+  unit.position.z += (dz / dist) * step
 }
 
 // `gain` only ever matters for a piloted unit (steerToward's own turn-rate
@@ -81,11 +82,11 @@ export const CONDITIONS = {
   'hp-below': (ctx, p) => ctx.unit.hp / ctx.unit.maxHp < (p.fraction ?? 0.3),
   'off-cooldown': (ctx, p) => {
     const { unit, now } = ctx
-    if (p.which === 'rocket') return now - unit.lastRocketAt >= (p.cooldownMs ?? 6000)
-    if (p.which === 'turbo') return now - unit.lastTurboAt >= (p.cooldownMs ?? 7000)
+    if (p.which === 'rocket') return now - unit.lastRocketAt >= ctx.world.specialCooldownMs(unit, 'rocket', p.cooldownMs ?? 6000)
+    if (p.which === 'turbo') return now - unit.lastTurboAt >= ctx.world.specialCooldownMs(unit, 'turbo', p.cooldownMs ?? 7000)
     return unit.canAttack(now)
   },
-  chance: (ctx, p) => Math.random() < (p.probability ?? 0.5),
+  chance: (ctx, p) => random() < (p.probability ?? 0.5),
 }
 
 export const ACTIONS = {
@@ -241,9 +242,9 @@ export const ACTIONS = {
   'fire-rocket': (ctx, p) => {
     const t = ctx.unit.currentTarget
     if (!t || !t.alive) return STATUS.FAILURE
-    return bool(fireRocket(ctx.unit, ctx.world, ctx.now, undefined, p.cooldownMs, t))
+    return bool(ctx.world.useSpecial(ctx.unit, 'rocket', ctx.now, { target: t, baseCooldownMs: p.cooldownMs }))
   },
-  'activate-turbo': (ctx, p) => bool(activateTurbo(ctx.unit, ctx.now, p.cooldownMs)),
+  'activate-turbo': (ctx, p) => bool(ctx.world.useSpecial(ctx.unit, 'turbo', ctx.now, { baseCooldownMs: p.cooldownMs })),
   // Every hero's own role ability (Guard Up / Fortify / Piercing Shot /
   // Pulse Wave / Dash Strike — see config.js's HERO_ABILITY, Hero.useAbility)
   // on its role's own cooldown. Distinct from Activate Turbo, which is the
@@ -251,11 +252,7 @@ export const ACTIONS = {
   // target — a self-buff like Guard Up/Fortify ignores it, the rest need one
   // and simply do nothing without it (Hero.useAbility's own switch handles
   // that), so this block doesn't gate on has-target itself.
-  'use-role-ability': (ctx) => {
-    if (!ctx.unit.canUseAbility(ctx.now)) return STATUS.FAILURE
-    ctx.unit.useAbility(ctx.unit.currentTarget, ctx.world, ctx.now)
-    return STATUS.SUCCESS
-  },
+  'use-role-ability': (ctx) => bool(ctx.world.useRoleAbility(ctx.unit, ctx.now)),
   // A unit that rams something within this radius takes fatal self-damage
   // — the physical "collision destroys the ship" rule, as just another
   // block rather than a hardcoded special case, so it only applies to

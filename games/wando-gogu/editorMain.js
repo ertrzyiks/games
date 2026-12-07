@@ -8,22 +8,15 @@
 import * as THREE from 'three'
 import { BLOCK_CATALOG, STATUS } from './src/aiTrees/blockLibrary.js'
 import { runTree } from './src/aiTrees/interpreter.js'
-import { createProjectileSystem } from './src/projectiles.js'
+import { Simulation } from './src/sim/Simulation.js'
+import { Hero } from './src/entities/Hero.js'
+import { Mob } from './src/entities/Mob.js'
+import { Tower } from './src/entities/Tower.js'
+import { Stronghold } from './src/entities/Stronghold.js'
 import { getTreesForUnitType } from './src/aiTrees/registry.js'
 import {
   TEAM,
-  otherTeam,
   HERO_ROLES,
-  HERO_STATS,
-  HERO_ABILITY,
-  MOB_STATS,
-  TOWER_STATS,
-  BASE_STATS,
-  STEER_TURN_RATE,
-  PITCH_LIMIT,
-  TURBO_SPEED_MULTIPLIER,
-  SHIELD_DAMAGE_REDUCTION,
-  TOWER_PROTECTED_DAMAGE_REDUCTION,
 } from './src/config.js'
 
 const BLOCKS_BY_ID = Object.fromEntries(BLOCK_CATALOG.map((b) => [b.id, b]))
@@ -189,7 +182,7 @@ function resolveUnitType(t) {
 }
 
 // A tree card for one of a unit type's AI slot sections: any number of a
-// slot's cards can be enabled at once (World.js's _pickTree picks one at
+// slot's cards can be enabled at once (Simulation.pickTree picks one at
 // random per unit instance from whichever are enabled for its slot) —
 // toggled right on the card, plus Edit (opens the tree editor) and Tune
 // (opens the Claude-prompt panel) — see wireTreeCardActions below.
@@ -295,7 +288,7 @@ async function renderUnitTypesGrid() {
   const treeName = (id) => treeListCache.find((t) => t.id === id)?.name ?? id
   const familyName = (id) => families.find((f) => f.id === id)?.name ?? id
   // A slot can have more than one tree enabled (the game picks one at
-  // random per unit — see World.js's _pickTree); list every enabled name.
+  // random per unit — see Simulation.pickTree); list every enabled name.
   const enabledNames = (ids) => ((ids ?? []).length ? ids.map(treeName).join(', ') : '— nothing enabled')
 
   unitTypesGrid.innerHTML = UNIT_TYPE_DEFS.map((def) => {
@@ -350,7 +343,7 @@ async function renderAiSlotSection(container, slot) {
   h2.appendChild(newBtn)
 
   // Any number of a slot's trees can be enabled at once — the live game
-  // picks one at random per unit instance (World.js's _pickTree), not "the
+  // picks one at random per unit instance (Simulation.pickTree), not "the
   // effective one", so this spells that resolution out rather than
   // leaving a bare count to guess at.
   const hint = document.createElement('div')
@@ -981,7 +974,14 @@ function renderNodeSidebar(id) {
     wrap.innerHTML = paramFieldHtml(node, paramDef)
     const field = wrap.firstElementChild
     field.querySelector('[data-param]').addEventListener('change', (e) => {
-      node.params[paramDef.key] = paramDef.type === 'select' ? e.target.value : Number(e.target.value) || e.target.value
+      if (paramDef.type === 'select') {
+        node.params[paramDef.key] = e.target.value
+      } else {
+        // Numbers are stored as numbers (an empty or non-numeric entry falls
+        // back to the default) — the save endpoint rejects anything else.
+        const n = Number(e.target.value)
+        node.params[paramDef.key] = e.target.value.trim() === '' || Number.isNaN(n) ? paramDef.default : n
+      }
       // A changed param (e.g. radiusMode) can change some other field's
       // showIf result, and always changes the node's own on-canvas
       // summary — re-render both right away instead of waiting for an
@@ -1190,7 +1190,14 @@ async function saveTree() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
-  setStatus(res.ok ? `Saved "${currentTreeName}" ✓` : 'Save failed')
+  if (res.ok) {
+    setStatus(`Saved "${currentTreeName}" ✓`)
+  } else {
+    // The dev server validates trees against the block catalog
+    // (src/aiTrees/validate.js) and explains what's wrong.
+    const { errors } = await res.json().catch(() => ({}))
+    setStatus(errors?.length ? `Not saved: ${errors[0]}` : 'Save failed')
+  }
 }
 
 // `unitTypeTag`, when given, is saved as the new tree's own `unitType`
@@ -1336,14 +1343,11 @@ window.__editorDebug = {
 // so tweaking a node's params and watching the sandbox react is the point.
 //
 // This sandbox is a plain 2D top-down field, independent of the real
-// game's lane geometry — it only needs to be "real enough" for the tree
-// blocks (acquire/seek/attack/ability/etc.) to behave authentically, which
-// they do by sharing the exact same block implementations
-// (blockLibrary.js) and the same balance numbers (config.js) as the real
-// game. SimUnit below is a from-scratch stand-in for Hero/Mob/Tower/
-// Stronghold — not a subclass of any of them — because those classes build
-// a real three.js mesh (visuals.js) for the live 3D scene, which this 2D
-// canvas has no use for.
+// game's lane geometry, but the units in it are the real game's own
+// entities (Hero/Mob/Tower/Stronghold) on the shared Simulation core
+// (src/sim/Simulation.js), so a tree behaves here exactly as it will in a
+// match: same stats, flight, altitude, abilities, hitboxes and
+// projectiles. Only the objective differs (the far edge of the sandbox).
 
 const SIM_HALF = { x: 90, z: 120 } // sandbox half-extents; canvas is 360x480, same 0.75 aspect
 
@@ -1363,215 +1367,42 @@ const ROLE_PRESETS = [
 ]
 const PRESETS_BY_ID = Object.fromEntries(ROLE_PRESETS.map((p) => [p.id, p]))
 
-function statsFor(preset) {
-  if (preset.kind === 'hero') return HERO_STATS[preset.role]
-  if (preset.kind === 'mob') return MOB_STATS
-  if (preset.kind === 'tower') return TOWER_STATS
-  return BASE_STATS
+// A real game unit for the sandbox. Its tree is chosen by the sandbox
+// (simTick / treeForPlacedUnit), and "advance" means the far edge of the
+// sandbox instead of the real map's enemy base.
+function createSandboxUnit(preset, team, x, z) {
+  let unit
+  if (preset.kind === 'hero') unit = new Hero(preset.role, team, x, z, { aiTreeKey: preset.aiTreeKey ?? 'hero' })
+  else if (preset.kind === 'mob') unit = new Mob(team, x, z)
+  else if (preset.kind === 'tower') unit = new Tower(team, x, z)
+  else unit = new Stronghold(team)
+  unit.position.x = x
+  unit.position.z = z
+  unit.aiTree = null
+  if (unit.getAdvanceTarget) {
+    unit.getAdvanceTarget = () => new THREE.Vector3(0, 0, team === TEAM.ALLY ? -SIM_HALF.z : SIM_HALF.z)
+  }
+  return unit
 }
 
-// A from-scratch stand-in for Hero/Mob/Tower/Stronghold (see header
-// comment above) exposing exactly the surface blockLibrary.js's
-// CONDITIONS/ACTIONS and ai.js's steerToward actually touch. `mesh` is a
-// minimal shim (not a real three.js object) because blockLibrary.js's own
-// ground-unit moveToward reaches through unit.mesh.position/rotation.y the
-// same way the real Unit class does (there, `position` is a getter onto
-// the mesh) — aliasing it to the same Vector3 keeps both access paths in
-// sync for free.
-class SimUnit {
-  constructor(preset, team, x, z) {
-    const stats = statsFor(preset)
-    this.kind = preset.kind
-    this.role = preset.role
-    this.aiTreeKey = preset.aiTreeKey ?? 'hero'
-    this.isPlayer = false
-    this.team = team
-    this.position = new THREE.Vector3(x, 0, z)
-    this.mesh = { position: this.position, rotation: { y: 0 } }
-    this.yaw = team === TEAM.ALLY ? 0 : Math.PI
-    this.pitch = 0
-    this.steer = { x: 0, y: 0 }
-    this.maxHp = stats.hp
-    this.hp = stats.hp
-    this.shield = 0
-    this.defense = 0
-    this.damage = stats.damage
-    this.attackRange = stats.attackRange
-    this.attackIntervalMs = stats.attackIntervalMs
-    this.aimMs = stats.aimMs ?? 0
-    this.speed = stats.speed || 0
-    this.hitRadius = { hero: 1.6, mob: 1, tower: 4, base: 6 }[this.kind] ?? 1.5
-    this.alive = true
-    this.invulnerable = false
-    this.guardedBy = null
-    this.lastDamagedBy = null
-    this.currentTarget = null
-    this.lastAttackAt = -Infinity
-    this.lastAbilityAt = -Infinity
-    this.lastRocketAt = -Infinity
-    this.lastTurboAt = -Infinity
-    this.turboUntil = 0
-    this.damageReductionUntil = 0
-    this.actionLockedUntil = 0
-    this.bounceFromYaw = 0
-    this.bounceToYaw = 0
-    this.bounceStart = -Infinity
-    this.attackTarget = null
-    this.attackAimStart = 0
-    this.attackLastTickAt = null
-    this.onDeath = null
-    this.ability = this.kind === 'hero' ? HERO_ABILITY[preset.role] : null
-    // Only heroes are piloted — mobs/towers/bases must NOT have this
-    // property at all (not just a no-op), since blockLibrary.js's seek
-    // block branches on `unit.flyForward` being present to pick steering
-    // vs. walk-straight-there movement, exactly like the real Hero vs.
-    // Mob/Tower/Stronghold class split.
-    if (this.kind === 'hero') {
-      this.flyForward = (dt, now) => {
-        this.yaw += this.steer.x * STEER_TURN_RATE * dt
-        this.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, this.pitch + this.steer.y * STEER_TURN_RATE * dt))
-        const speed = now < this.turboUntil ? this.speed * TURBO_SPEED_MULTIPLIER : this.speed
-        const cosPitch = Math.cos(this.pitch)
-        const forward = new THREE.Vector3(Math.sin(this.yaw) * cosPitch, Math.sin(this.pitch), -Math.cos(this.yaw) * cosPitch)
-        this.position.addScaledVector(forward, speed * dt)
-        this.position.x = Math.max(-SIM_HALF.x, Math.min(SIM_HALF.x, this.position.x))
-        this.position.z = Math.max(-SIM_HALF.z, Math.min(SIM_HALF.z, this.position.z))
-      }
-    }
-  }
-
-  distanceTo(other) {
-    return this.position.distanceTo(other.position)
-  }
-
-  canAttack(now) {
-    return this.alive && now - this.lastAttackAt >= this.attackIntervalMs
-  }
-
-  attack(target, now) {
-    this.lastAttackAt = now
-    target.takeDamage(this.damage, this)
-  }
-
-  canUseAbility(now) {
-    return !!this.ability && now - this.lastAbilityAt >= this.ability.cooldownMs
-  }
-
-  // Mirrors Hero.useAbility exactly (see entities/Hero.js) — same per-role
-  // switch, since bot-hero-default.json's Use Role Ability block is meant
-  // to exercise this for real.
-  useAbility(target, world, now) {
-    if (!this.ability) return
-    this.lastAbilityAt = now
-    switch (this.role) {
-      case HERO_ROLES.VANGUARD:
-        this.shield += 30
-        break
-      case HERO_ROLES.SENTINEL:
-        this.shield += this.ability.shieldAmount
-        break
-      case HERO_ROLES.MARKSMAN:
-        target?.takeDamage(this.ability.damage, this)
-        break
-      case HERO_ROLES.MYSTIC: {
-        const nearby = world.unitsInRadius(this.position, this.ability.radius, otherTeam(this.team))
-        nearby.forEach((u) => u.takeDamage(this.ability.damage, this))
-        break
-      }
-      case HERO_ROLES.SKIRMISHER:
-        if (target) {
-          this.position.x = target.position.x
-          this.position.z = target.position.z
-          target.takeDamage(this.ability.bonusDamage, this)
-        }
-        break
-      default:
-        break
-    }
-  }
-
-  // Mirrors Unit.takeDamage exactly (see entities/Unit.js).
-  takeDamage(amount, attacker) {
-    if (!this.alive || this.invulnerable) return
-    this.lastDamagedBy = attacker
-    if (this.defense > 0) amount *= 1 - this.defense
-    if (performance.now() < this.damageReductionUntil) amount *= 1 - SHIELD_DAMAGE_REDUCTION
-    if (this.guardedBy?.alive) amount *= 1 - TOWER_PROTECTED_DAMAGE_REDUCTION
-    if (this.shield > 0) {
-      const absorbed = Math.min(this.shield, amount)
-      this.shield -= absorbed
-      amount -= absorbed
-    }
-    this.hp -= amount
-    if (this.hp <= 0) {
-      this.hp = 0
-      this.die()
-    }
-  }
-
-  die() {
-    this.alive = false
-    this.onDeath?.(this)
-  }
-
-  // Towers/bases are stationary (no tree ever seeks with one) — only
-  // heroes/mobs advance toward the opposing side when they have nothing
-  // to fight, same as Hero.getAdvanceTarget/Mob.getAdvanceTarget.
-  getAdvanceTarget() {
-    if (this.kind !== 'hero' && this.kind !== 'mob') return null
-    return new THREE.Vector3(0, 0, this.team === TEAM.ALLY ? -SIM_HALF.z : SIM_HALF.z)
-  }
-}
-
-// Mirrors World.nearestEnemyInRadius/unitsInRadius exactly (see World.js) —
-// same filtering semantics, so a tree behaves identically here and in the
-// real game. `effects` is a no-op stand-in for the real visual/audio
-// system — shots are real projectiles in `projectiles` (ticked in simTick),
-// so they travel and can miss exactly as in the game; only the drawing is
-// skipped since there's no 3D scene to animate it in.
-class SimWorld {
+// The shared Simulation's queries and projectiles over a free-form set of
+// placed units (any number of bases, no waves or lanes). The sandbox
+// ticks the units itself in simTick.
+class SandboxSim extends Simulation {
   constructor() {
+    super()
     this.units = []
-    this.effects = {
-      triggerAttackEffect() {},
-      trackProjectile() {},
-      spawnExplosion() {},
-      cancelAimLine() {},
-      updateAimLine() {},
-      startAimLine() {},
-    }
-    // Real projectile flight + hits (see src/projectiles.js), ticked in
-    // simTick after every unit has acted.
-    this.projectiles = createProjectileSystem(this)
   }
 
   allAlive() {
     return this.units.filter((u) => u.alive)
   }
+}
 
-  nearestEnemyInRadius(unit, radius, unitType, attackingKind, hpBelowPct) {
-    let nearest = null
-    let nearestDist = radius
-    for (const other of this.allAlive()) {
-      if (other.team === unit.team || other === unit) continue
-      if (unitType && unitType !== 'any') {
-        const matches = unitType === 'player' ? other.isPlayer : other.kind === unitType
-        if (!matches) continue
-      }
-      if (attackingKind && attackingKind !== 'any' && other.currentTarget?.kind !== attackingKind) continue
-      if (hpBelowPct && hpBelowPct !== '100' && (other.hp / other.maxHp) * 100 > Number(hpBelowPct)) continue
-      const dist = unit.distanceTo(other)
-      if (dist <= nearestDist) {
-        nearest = other
-        nearestDist = dist
-      }
-    }
-    return nearest
-  }
-
-  unitsInRadius(position, radius, team) {
-    return this.allAlive().filter((u) => u.team === team && u.position.distanceTo(position) <= radius)
-  }
+// Keeps units on the sandbox's field after they move.
+function clampToSandbox(unit) {
+  unit.position.x = Math.max(-SIM_HALF.x, Math.min(SIM_HALF.x, unit.position.x))
+  unit.position.z = Math.max(-SIM_HALF.z, Math.min(SIM_HALF.z, unit.position.z))
 }
 
 const simPanel = document.getElementById('sim-panel')
@@ -1604,7 +1435,7 @@ function rebuildSimWorldUnits() {
 }
 
 // The live game picks randomly among a slot's enabled trees per unit
-// instance (see World.js's _pickTree); for a reproducible test here, just
+// instance (see Simulation.pickTree); for a reproducible test here, just
 // always take the first enabled one instead.
 function treeForPlacedUnit(unit) {
   if (unit.kind === 'base') return null
@@ -1640,7 +1471,7 @@ function syncSimToCurrentTree() {
 }
 
 function spawnPrimary(presetId) {
-  simPrimary = new SimUnit(PRESETS_BY_ID[presetId] || ROLE_PRESETS[0], TEAM.ALLY, 0, 0)
+  simPrimary = createSandboxUnit(PRESETS_BY_ID[presetId] || ROLE_PRESETS[0], TEAM.ALLY, 0, 0)
   rebuildSimWorldUnits()
 }
 
@@ -1653,7 +1484,7 @@ function startSimulate() {
   simPanel.classList.add('open')
   simulateBtn.textContent = '■ Simulating…'
   simulateBtn.disabled = true
-  simWorld = new SimWorld()
+  simWorld = new SandboxSim()
   simSelected = null
   updateSimTestingLabel()
   spawnPrimary(simRoleSelect.value || guessDefaultPresetId())
@@ -1705,6 +1536,11 @@ function simTick() {
   }
   for (const u of simOthers) {
     if (u.alive) runTree(treeForPlacedUnit(u), u, simWorld, now, dt)
+  }
+  for (const u of simWorld.units) {
+    if (!u.alive) continue
+    u.followTerrain?.()
+    clampToSandbox(u)
   }
   simWorld.projectiles.update(dt, now)
   updateSimTargetLabel()
@@ -1811,7 +1647,7 @@ simCanvas.addEventListener('pointerdown', (e) => {
   const { cx, cy } = simCanvasPoint(e)
   if (simArmedPreset) {
     const { x, z } = canvasToWorld(cx, cy)
-    simOthers.push(new SimUnit(simArmedPreset, simPlaceTeam, x, z))
+    simOthers.push(createSandboxUnit(simArmedPreset, simPlaceTeam, x, z))
     rebuildSimWorldUnits()
     return
   }

@@ -534,7 +534,7 @@ export function createHud(container) {
     btn.appendChild(label)
 
     // Tier pips (●●○ = tier 2 of 3) — see setTier, driven by the shop's
-    // Abilities tab (world.abilityTiers).
+    // Abilities tab (the player's loadout.abilityTiers).
     const tierPips = document.createElement('span')
     tierPips.style.cssText =
       `position:absolute;bottom:-7px;left:50%;transform:translateX(-50%);font-size:9px;` +
@@ -654,7 +654,7 @@ export function createHud(container) {
 
   // Abilities header — always visible (not a tab you have to click into)
   // since there are only 3 of them; shows the skill-point spend UI
-  // (world.abilityPoints/abilityTiers) as a compact row of mini-cards.
+  // (the player's loadout.abilityPoints/abilityTiers) as a compact row of mini-cards.
   const abilitiesHeader = document.createElement('div')
   abilitiesHeader.style.cssText =
     'flex:none;display:flex;gap:10px;margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid #3a4356;' +
@@ -1152,7 +1152,7 @@ export function createHud(container) {
     setShieldLocked(locked) {
       shield.setLocked(locked)
     },
-    // tiers = world.abilityTiers ({ rocket, turbo, shield }, each 0-
+    // tiers = loadout.abilityTiers ({ rocket, turbo, shield }, each 0-
     // ABILITY_MAX_TIER) — updates every action button's pip row at once.
     setAbilityTiers(tiers, maxTier) {
       rocket.setTier(tiers.rocket, maxTier)

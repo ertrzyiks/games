@@ -1,3 +1,4 @@
+import { random } from './rng.js'
 import * as THREE from 'three'
 import {
   PROJECTILE,
@@ -198,8 +199,8 @@ export function leadPoint(from, target, speed, out = new THREE.Vector3()) {
 function gaussian() {
   // Box–Muller; one sample is all we need per call.
   let u = 0
-  while (u === 0) u = Math.random()
-  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * Math.random())
+  while (u === 0) u = random()
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * random())
 }
 
 // A bot's aim at `target`: intercept against its smoothed (lagging)
@@ -218,7 +219,7 @@ export function botAimDirection(shooter, from, target, speed) {
   const spread = THREE.MathUtils.degToRad(aim.spreadDeg) * gaussian()
   if (spread !== 0) {
     // Rotate by `spread` about a random axis perpendicular to the shot.
-    const perp = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5)
+    const perp = new THREE.Vector3(random() - 0.5, random() - 0.5, random() - 0.5)
     perp.addScaledVector(dir, -perp.dot(dir))
     if (perp.lengthSq() > 1e-9) dir.applyAxisAngle(perp.normalize(), spread)
   }

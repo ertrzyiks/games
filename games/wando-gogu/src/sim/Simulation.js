@@ -1,0 +1,481 @@
+// The match rules, with no rendering, DOM or player economy: units,
+// spatial queries, the per-tick update order, mob waves, respawns, AI-hero
+// XP rewards and the win check. One implementation shared by every place
+// that runs a match:
+//
+//   - World.js (the live game) extends it with the scene, the player's
+//     gold/XP/shop, the event log and dev tools.
+//   - aiTrees/matchSim.js runs it headless, as fast as the CPU allows,
+//     for AI tuning (CLI, Match Sim page, dev-server API).
+//   - editorMain.js's sandbox uses its queries and projectiles with
+//     hand-placed units.
+//
+// So a rule added here applies everywhere at once. Anything that only the
+// live game needs goes in a subclass hook, never in a copy of this file.
+//
+// Hooks a subclass (or caller) may override:
+//   onUnitAdded(unit)    a unit joined the match (World adds its mesh)
+//   onUnitRemoved(unit)  a dead mob was cleaned up (World disposes its mesh)
+//   onUnitDeath(unit, { goldPaid })  after rewards are paid (goldPaid:
+//                        Map of hero -> gold this death paid them)
+//   traceFor(unit)       a trace object to record that unit's tree, or undefined
+//   stepPlayer(hero, now, dt, options)  how a player-piloted hero moves
+//
+// Commands (the player's controller in main.js calls these; they enforce
+// the rules, so the UI never has to): fireGun, useSpecial,
+// useRoleAbility, buyModule, spendAbilityPoint. Queries for the HUD:
+// specialCooldownMs, canShop.
+import { aiStep, attackOnlyStep, manualAttack, fireRocket, activateTurbo, activateShield } from '../ai.js'
+import { runTree } from '../aiTrees/interpreter.js'
+import { createProjectileSystem } from '../projectiles.js'
+import { Mob, randomLaneX } from '../entities/Mob.js'
+import { Tower } from '../entities/Tower.js'
+import { Stronghold } from '../entities/Stronghold.js'
+import { Hero } from '../entities/Hero.js'
+import { random } from '../rng.js'
+import { nearestEnemyInRadius, unitsInRadius } from './queries.js'
+import {
+  TEAM,
+  BASE_Z,
+  LANE_X,
+  TOWER_Z,
+  HERO_ROLES,
+  MOB_WAVE_SIZE,
+  MOB_WAVE_INTERVAL_MS,
+  MOB_SPAWN_STAGGER_MS,
+  MOB_SEPARATION_RADIUS,
+  NEARBY_KILL_RADIUS,
+  NEARBY_KILL_SHARE,
+  XP_FOR_MOB_KILL,
+  XP_FOR_TOWER_KILL,
+  XP_FOR_ACE_KILL,
+  XP_FOR_HERO_KILL,
+  GOLD_FOR_MOB_KILL,
+  GOLD_FOR_TOWER_KILL,
+  GOLD_FOR_ACE_KILL,
+  GOLD_FOR_HERO_KILL,
+  ROCKET_COOLDOWN_MS,
+  TURBO_COOLDOWN_MS,
+  SHIELD_COOLDOWN_MS,
+  ABILITY_TIER_COOLDOWN_MULT,
+  MODULE_CATALOG,
+  SHOP_RADIUS,
+  randomHeroSpawn,
+  otherTeam,
+} from '../config.js'
+
+export const TEAMS = [TEAM.ALLY, TEAM.ENEMY]
+
+const SPECIAL_BASE_COOLDOWN_MS = { rocket: ROCKET_COOLDOWN_MS, turbo: TURBO_COOLDOWN_MS, shield: SHIELD_COOLDOWN_MS }
+
+// Every attack/ability routes purely cosmetic callbacks through
+// `sim.effects`. Headless runs use this no-op version.
+export function createNullEffects() {
+  return {
+    triggerAttackEffect() {},
+    trackProjectile() {},
+    spawnExplosion() {},
+    setShieldActive() {},
+    setBoosting() {},
+    startAimLine() {},
+    updateAimLine() {},
+    cancelAimLine() {},
+    update() {},
+  }
+}
+
+// Whether a hero's death pays the bigger "main hero" reward: the player,
+// or any hero labelled 'ace' (the enemy roamer, or either side's roamer in
+// a headless match).
+export function isMainHero(hero) {
+  return hero.isPlayer || hero.aiTreeKey === 'ace'
+}
+
+export class Simulation {
+  // `trees`: { [team]: { mob, tower, hero } }, each a list of tree root
+  // nodes (a unit gets one at random, or heroes by lineup index — see
+  // pickTree). `laneIndices`: which of LANE_X's lanes waves spawn into.
+  constructor({ effects = createNullEffects(), trees = {}, laneIndices = LANE_X.map((_, i) => i) } = {}) {
+    this.effects = effects
+    this.trees = trees
+    this.laneIndices = laneIndices
+    this.heroes = []
+    this.towers = []
+    this.mobs = []
+    this.strongholds = {}
+    this.matchOver = false
+    this.winner = null
+    this._waveTimer = Object.fromEntries(TEAMS.map((team) => [team, MOB_WAVE_INTERVAL_MS]))
+    this._pendingSpawns = []
+    this.projectiles = createProjectileSystem(this)
+  }
+
+  // ---- hooks (no-ops here) -------------------------------------------
+  onUnitAdded() {}
+  onUnitRemoved() {}
+  onUnitDeath() {}
+  traceFor() {
+    return undefined
+  }
+  stepPlayer(hero, now, dt, { playerFrozen = false } = {}) {
+    if (!playerFrozen) aiStep(hero, this, now, dt)
+  }
+
+  // ---- setup ---------------------------------------------------------
+
+  // Same tree for the same slot on both teams — the live game's setup.
+  static sameTreesForBothTeams(slots) {
+    return Object.fromEntries(TEAMS.map((team) => [team, slots]))
+  }
+
+  // One tree from `slot`'s list for `team`. With `index` (a hero's place
+  // in its lineup), heroes cycle through the list in order, so a batch of
+  // headless matches compares trees evenly; without it, a random pick.
+  // null when nothing is enabled — runTree treats that as a no-op unit.
+  pickTree(team, slot, index) {
+    const list = this.trees[team]?.[slot] ?? []
+    if (!list.length) return null
+    if (index === undefined) return list[Math.floor(random() * list.length)]
+    return list[index % list.length]
+  }
+
+  // Adds any unit, routed by kind. Picks its AI tree unless the caller
+  // already set one (`aiTree` present, even null). The player gets none.
+  addUnit(unit, { treeIndex } = {}) {
+    unit.onDeath = () => this._handleDeath(unit)
+    if (unit.kind === 'hero') this.heroes.push(unit)
+    else if (unit.kind === 'tower') this.towers.push(unit)
+    else if (unit.kind === 'mob') this.mobs.push(unit)
+    else if (unit.kind === 'base') this.strongholds[unit.team] = unit
+    if (!('aiTree' in unit) && !unit.isPlayer && unit.kind !== 'base') {
+      unit.aiTree = this.pickTree(unit.team, unit.kind, treeIndex)
+    }
+    this.onUnitAdded(unit)
+    return unit
+  }
+
+  // Strongholds and towers for both teams. `towersPerLane` is 2 (the
+  // normal guarded pair, nearBase guarded by nearMid) or 1; `towerHp`/
+  // `baseHp` override the config values (headless tuning only).
+  buildMap({ towersPerLane = 2, towerHp, baseHp } = {}) {
+    for (const team of TEAMS) {
+      const stronghold = new Stronghold(team)
+      if (baseHp) stronghold.maxHp = stronghold.hp = baseHp
+      this.addUnit(stronghold)
+      for (const lane of this.laneIndices) {
+        const x = LANE_X[lane]
+        const [nearBaseZ, nearMidZ] = TOWER_Z[team]
+        // nearMid is built first so nearBase can name it as guardedBy, but
+        // they are added in [nearBase, nearMid] order — the HUD's per-lane
+        // tower icons rely on that order.
+        const laneTowers = []
+        if (towersPerLane >= 2) {
+          const nearMid = new Tower(team, x, nearMidZ)
+          laneTowers.push(new Tower(team, x, nearBaseZ, { guardedBy: nearMid }), nearMid)
+        } else {
+          laneTowers.push(new Tower(team, x, nearBaseZ))
+        }
+        for (const tower of laneTowers) {
+          tower.lane = lane
+          if (towerHp) tower.maxHp = tower.hp = towerHp
+          this.addUnit(tower)
+        }
+      }
+    }
+  }
+
+  // Each side's three heroes: a roaming Vanguard plus a Marksman and a
+  // Sentinel starting on the outer lanes. `player` (optional) replaces the
+  // ally Vanguard; every other roamer is labelled 'ace' for rewards.
+  // `byLineup` gives each hero its lineup index for pickTree.
+  spawnHeroes({ player = null, byLineup = false } = {}) {
+    const outerLaneX = [LANE_X[0], LANE_X[LANE_X.length - 1]]
+    for (const team of TEAMS) {
+      const baseZ = BASE_Z[team]
+      const roamSpawn = randomHeroSpawn(team)
+      const lineup = [
+        team === TEAM.ALLY && player ? player : new Hero(HERO_ROLES.VANGUARD, team, roamSpawn.x, roamSpawn.z, { aiTreeKey: 'ace' }),
+        new Hero(HERO_ROLES.MARKSMAN, team, outerLaneX[0], baseZ - Math.sign(baseZ) * 6),
+        new Hero(HERO_ROLES.SENTINEL, team, outerLaneX[1], baseZ - Math.sign(baseZ) * 6),
+      ]
+      lineup.forEach((hero, i) => {
+        this.addUnit(hero, byLineup ? { treeIndex: i } : {})
+        if (byLineup && !hero.isPlayer) hero.treeIndex = i
+      })
+    }
+  }
+
+  // ---- queries -------------------------------------------------------
+
+  allAlive() {
+    const result = [...this.heroes, ...this.towers, ...this.mobs]
+    for (const stronghold of Object.values(this.strongholds)) result.push(stronghold)
+    return result.filter((u) => u.alive)
+  }
+
+  nearestEnemyInRadius(unit, radius, unitType, attackingKind, hpBelowPct) {
+    return nearestEnemyInRadius(this.allAlive(), unit, radius, unitType, attackingKind, hpBelowPct)
+  }
+
+  unitsInRadius(position, radius, team) {
+    return unitsInRadius(this.allAlive(), position, radius, team)
+  }
+
+  // ---- rewards -------------------------------------------------------
+
+  // Share of a kill's reward `beneficiary` earns: all of it for the
+  // killing blow, `nearbyShare` for being alive within NEARBY_KILL_RADIUS
+  // (an assist), else nothing. Never for a same-team death.
+  rewardFraction(unit, nearbyShare, beneficiary) {
+    if (!beneficiary || unit.team === beneficiary.team) return 0
+    if (unit.lastDamagedBy === beneficiary) return 1
+    return nearbyShare > 0 && this._heroNear(beneficiary, unit) ? nearbyShare : 0
+  }
+
+  _heroNear(hero, unit) {
+    if (!hero?.alive) return false
+    const dx = hero.position.x - unit.position.x
+    const dz = hero.position.z - unit.position.z
+    return dx * dx + dz * dz <= NEARBY_KILL_RADIUS * NEARBY_KILL_RADIUS
+  }
+
+  // What a death pays the hero credited with it: gold and XP, and the
+  // share an assisting hero nearby gets of each (see rewardFraction).
+  rewardFor(unit) {
+    if (unit.kind === 'mob') return { gold: GOLD_FOR_MOB_KILL, goldShare: 0, xp: XP_FOR_MOB_KILL, xpShare: NEARBY_KILL_SHARE }
+    if (unit.kind === 'tower') {
+      return { gold: GOLD_FOR_TOWER_KILL, goldShare: NEARBY_KILL_SHARE, xp: XP_FOR_TOWER_KILL, xpShare: NEARBY_KILL_SHARE }
+    }
+    if (unit.kind === 'hero') {
+      const main = isMainHero(unit)
+      return { gold: main ? GOLD_FOR_ACE_KILL : GOLD_FOR_HERO_KILL, goldShare: 0, xp: main ? XP_FOR_ACE_KILL : XP_FOR_HERO_KILL, xpShare: 0 }
+    }
+    return { gold: 0, goldShare: 0, xp: 0, xpShare: 0 }
+  }
+
+  // Pays every hero (player or AI, same rules) its share of a death:
+  // gold, boosted by the Salvage Scanner module, and XP.
+  // Returns a Map of hero -> gold paid, for the kill log.
+  _payRewards(unit) {
+    const { gold, goldShare, xp, xpShare } = this.rewardFor(unit)
+    const goldPaid = new Map()
+    for (const hero of this.heroes) {
+      const goldFraction = gold ? this.rewardFraction(unit, goldShare, hero) : 0
+      if (goldFraction > 0) {
+        const amount = Math.round(gold * goldFraction * (1 + (hero.goldGainBonus || 0)))
+        hero.loadout.gold += amount
+        goldPaid.set(hero, amount)
+      }
+      const xpFraction = xp ? this.rewardFraction(unit, xpShare, hero) : 0
+      if (xpFraction > 0) hero.addXp(Math.round(xp * xpFraction))
+    }
+    return goldPaid
+  }
+
+  _handleDeath(unit) {
+    if (unit.kind === 'tower') {
+      this.effects.cancelAimLine(unit) // in case it died mid-telegraph
+      // Its tree never runs again, so clear the aim it was holding — the
+      // HUD's "under fire" warning reads attackTarget.
+      unit.attackTarget = null
+    }
+    const goldPaid = this._payRewards(unit)
+    this.onUnitDeath(unit, { goldPaid })
+  }
+
+  // ---- commands ------------------------------------------------------
+
+  // The hero's gun. `aimRay` is the player's crosshair line; `onHit`
+  // fires when a bolt lands. Locked out briefly after a collision bounce.
+  fireGun(hero, now, aimRay, onHit) {
+    if (!hero.alive || now < hero.actionLockedUntil) return false
+    return manualAttack(hero, this, now, aimRay, onHit)
+  }
+
+  // Cooldown of a special ability ('rocket' | 'turbo' | 'shield') for
+  // this hero: `baseMs` (config by default; an AI tree may pass its own),
+  // cut by the Cooldown Coil module and by the ability's tier.
+  specialCooldownMs(hero, id, baseMs = SPECIAL_BASE_COOLDOWN_MS[id]) {
+    const tier = hero.loadout.abilityTiers[id] ?? 0
+    return baseMs * (1 - (hero.cooldownReduction || 0)) * ABILITY_TIER_COOLDOWN_MULT[tier]
+  }
+
+  // Rocket, turbo or shield, if this hero has it unlocked and it's off
+  // cooldown. The player aims rockets with `aimRay`; a bot passes
+  // `target` (and optionally its tree's own base cooldown).
+  useSpecial(hero, id, now, { aimRay, target, baseCooldownMs } = {}) {
+    if (!hero.alive || !hero.loadout.isUnlocked(id)) return false
+    const cooldownMs = this.specialCooldownMs(hero, id, baseCooldownMs)
+    if (id === 'rocket') {
+      if (now < hero.actionLockedUntil) return false
+      return fireRocket(hero, this, now, aimRay, cooldownMs, target)
+    }
+    if (id === 'turbo') return activateTurbo(hero, now, cooldownMs)
+    if (id === 'shield') return activateShield(hero, now, cooldownMs)
+    return false
+  }
+
+  // The hero's role ability (Guard Up, Piercing Shot...), on its own cooldown.
+  useRoleAbility(hero, now) {
+    if (!hero.alive || !hero.canUseAbility(now)) return false
+    hero.useAbility(hero.currentTarget, this, now)
+    return true
+  }
+
+  // Shopping is allowed near your own base, or while dead (respawn time
+  // can be spent gearing up).
+  canShop(hero) {
+    const base = this.strongholds[hero.team]
+    return !hero.alive || (!!base && hero.distanceTo(base) <= SHOP_RADIUS)
+  }
+
+  // Buys and equips a module (see Loadout.buy). Returns { ok, reason }.
+  buyModule(hero, moduleId) {
+    if (!this.canShop(hero)) return { ok: false, reason: 'not at base' }
+    const result = hero.loadout.buy(MODULE_CATALOG.find((m) => m.id === moduleId))
+    if (result.ok) hero.recomputeStats()
+    return result
+  }
+
+  spendAbilityPoint(hero, abilityId) {
+    return hero.loadout.spendAbilityPoint(abilityId)
+  }
+
+  // ---- tick ----------------------------------------------------------
+
+  // One simulation step. `options` is passed to stepPlayer (World passes
+  // { playerFrozen } while the shop is open).
+  update(dt, now, options = {}) {
+    if (this.matchOver) return
+
+    for (const hero of this.heroes) {
+      if (!hero.alive) {
+        // The player respawns through main.js's crash sequence instead.
+        if (!hero.isPlayer && now >= hero.deadUntil) hero.respawn(now)
+        continue
+      }
+      if (hero.isPlayer) this.stepPlayer(hero, now, dt, options)
+      else runTree(hero.aiTree, hero, this, now, dt, this.traceFor(hero))
+      this.effects.setShieldActive(hero, now < hero.damageReductionUntil)
+      this.effects.setBoosting(hero, now < hero.turboUntil)
+    }
+
+    const mobStart = new Map()
+    for (const mob of this.mobs) {
+      mobStart.set(mob, { x: mob.position.x, z: mob.position.z })
+      runTree(mob.aiTree, mob, this, now, dt, this.traceFor(mob))
+      mob.followTerrain()
+    }
+    this._separateMobs()
+    this._faceMobMovement(mobStart)
+
+    for (const tower of this.towers) {
+      runTree(tower.aiTree, tower, this, now, dt, this.traceFor(tower))
+    }
+    for (const stronghold of Object.values(this.strongholds)) {
+      attackOnlyStep(stronghold, this, now)
+    }
+
+    // After every unit has moved and fired, so velocities and swept
+    // projectile paths both reflect this tick's positions.
+    this.projectiles.update(dt, now)
+
+    this._cleanupDeadMobs()
+    this._spawnWaves(dt)
+    this._checkWinCondition()
+  }
+
+  // Pairwise depenetration so mobs converging on one spot don't stack.
+  // O(n²), fine for tens of mobs; a spatial grid is the next step if waves
+  // grow into the hundreds.
+  _separateMobs() {
+    const minDist = MOB_SEPARATION_RADIUS * 2
+    for (let i = 0; i < this.mobs.length; i++) {
+      const a = this.mobs[i]
+      if (!a.alive) continue
+      for (let j = i + 1; j < this.mobs.length; j++) {
+        const b = this.mobs[j]
+        if (!b.alive) continue
+        const dx = b.position.x - a.position.x
+        const dz = b.position.z - a.position.z
+        const dist = Math.hypot(dx, dz)
+        if (dist >= minDist) continue
+        // Exact overlap (rare): push along an arbitrary axis.
+        const nx = dist > 1e-6 ? dx / dist : 1
+        const nz = dist > 1e-6 ? dz / dist : 0
+        const push = (minDist - dist) / 2
+        a.position.x -= nx * push
+        a.position.z -= nz * push
+        b.position.x += nx * push
+        b.position.z += nz * push
+      }
+    }
+  }
+
+  // Faces each mob along its net movement this tick (seek plus separation
+  // pushes), so a crowd doesn't visibly slide sideways. Cosmetic.
+  _faceMobMovement(mobStart) {
+    for (const mob of this.mobs) {
+      const start = mobStart.get(mob)
+      if (!start) continue
+      const dx = mob.position.x - start.x
+      const dz = mob.position.z - start.z
+      if (dx * dx + dz * dz > 1e-6) mob.mesh.rotation.y = Math.atan2(dx, -dz)
+    }
+  }
+
+  _cleanupDeadMobs() {
+    this.mobs = this.mobs.filter((mob) => {
+      if (mob.alive) return true
+      this.onUnitRemoved(mob)
+      return false
+    })
+  }
+
+  _spawnWaves(dt) {
+    for (const team of TEAMS) {
+      this._waveTimer[team] -= dt * 1000
+      if (this._waveTimer[team] <= 0) {
+        this._waveTimer[team] = MOB_WAVE_INTERVAL_MS
+        for (let i = 0; i < MOB_WAVE_SIZE; i++) {
+          // Round-robin across the lanes so each gets an equal share.
+          const lane = this.laneIndices[i % this.laneIndices.length]
+          this._pendingSpawns.push({ team, lane, at: i * MOB_SPAWN_STAGGER_MS })
+        }
+      }
+    }
+    this._pendingSpawns = this._pendingSpawns.filter((spawn) => {
+      spawn.at -= dt * 1000
+      if (spawn.at > 0) return true
+      this.spawnMob(spawn.team, spawn.lane)
+      return false
+    })
+  }
+
+  spawnMob(team, lane = 1) {
+    const laneX = randomLaneX(lane)
+    const spawn = this._randomMobSpawnPoint(team, lane, laneX)
+    return this.addUnit(new Mob(team, spawn.x, spawn.z, laneX))
+  }
+
+  // Mobs come from the base, or from any still-standing tower of that
+  // side in the mob's own lane (a destroyed tower stops contributing).
+  _randomMobSpawnPoint(team, lane, laneX) {
+    const points = [{ x: 0, z: BASE_Z[team] }]
+    for (const tower of this.towers) {
+      if (tower.team === team && tower.alive && Math.abs(tower.position.x - LANE_X[lane]) < 1) {
+        points.push({ x: laneX, z: tower.position.z })
+      }
+    }
+    return points[Math.floor(random() * points.length)]
+  }
+
+  _checkWinCondition() {
+    for (const team of TEAMS) {
+      if (this.strongholds[team] && this.strongholds[team].hp <= 0) {
+        this.matchOver = true
+        this.winner = otherTeam(team)
+      }
+    }
+  }
+}
