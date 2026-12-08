@@ -232,7 +232,7 @@ export const WANDO_STREAM_OFFSET = 1.1
 export const WANDO_GUN_CONVERGENCE = 36
 // Faster than the generic Vanguard bot speed — she's the player's ship, not
 // a ground-based mirror-match hero.
-export const WANDO_SPEED = 13 // 2026-12-08: raised from 10 for every plane (bots use it as their minimum)
+export const WANDO_SPEED = 15 // 2026-12-08: raised from 10 (+50%) for every plane (bots use it as their minimum)
 // Bot heroes (every hero except the player and the ace) fly like the
 // player — constant forward flight, never stopping (see their own tree,
 // aiTrees/trees/bot-hero-default.json). Their role speeds/ranges in

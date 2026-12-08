@@ -31,8 +31,8 @@ export const ARC = {
     tier3: { jumps: 10, jumpRange: 16, falloff: 0.06 },
   },
   // Radius 16 = a lane's width either side: the ship can't stop, and at
-  // ~16 u/s an 8 u field held a passed enemy for only ~1 s (2 pulses);
-  // 16 u gives ~2 s per straight pass and reaches the mobs shooting at you.
+  // ~19 u/s an 8 u field held a passed enemy for under 1 s (1–2 pulses);
+  // 16 u gives ~1.7 s per straight pass and reaches the mobs shooting at you.
   field: { cooldownMs: 12000, durationMs: 5000, radius: 16, height: 30, pulseMs: 500, dps: 20, chargePerHitPerSecond: 5 },
   rod: { cooldownMs: 14000, base: 30, perCharge: 2, stunMs: 1500, range: 60, coneDeg: 10 },
   overloadJumps: 2,

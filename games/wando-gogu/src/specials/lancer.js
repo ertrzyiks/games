@@ -3,8 +3,8 @@
 // the engine bay as you leave.
 //
 //   1 Plasma Lance Pass  35 u dash that damages everything on the path for
-//                        4.5 × your speed going in (≈80 at the
-//                        Interceptor's base 18.2 u/s); frontal shots are
+//                        4 × your speed going in (84 at the
+//                        Interceptor's base 21 u/s); frontal shots are
 //                        blocked while dashing
 //   2 Thruster Flip      instant 180° + kick, leaving a burning trail
 //   3 Rearward Scatter   6-pellet shotgun out the back, +20% speed 1 s
@@ -20,7 +20,7 @@ export const LANCER = {
   // Damage = damagePerSpeed × the ship's cruise speed when the lance starts
   // (Hero.currentSpeed: archetype, levels, engine modules, turbo, boosts) —
   // the faster you go in, the harder it hits.
-  lance: { cooldownMs: 8000, distance: 35, durationMs: 500, damagePerSpeed: 4.5, pathRadius: 3.5, pathHeight: 10 },
+  lance: { cooldownMs: 8000, distance: 35, durationMs: 500, damagePerSpeed: 4, pathRadius: 3.5, pathHeight: 10 },
   flip: { cooldownMs: 10000, kickDistance: 15, kickMs: 250, trailMs: 3000, trailDps: 40 / 3, trailRadius: 3, trailHeight: 10 },
   scatter: { cooldownMs: 5000, pellets: 6, damage: 18, coneDeg: 35, range: 18, speed: 60, boostMult: 1.2, boostMs: 1000 },
   returnPassWindowMs: 2000,
@@ -44,7 +44,7 @@ export function createLancerKit(hero) {
     name: 'Plasma Lance Pass',
     icon: '🗡',
     color: '#c58bff',
-    desc: 'Dash 35 u, piercing everything on your path for 4.5 × your current speed (≈80 at base speed; turbo, boosts and engines hit harder). Frontal shots are blocked during the dash.',
+    desc: 'Dash 35 u, piercing everything on your path for 4 × your current speed (≈85 at base speed; turbo, boosts and engines hit harder). Frontal shots are blocked during the dash.',
     cooldownMs: LANCER.lance.cooldownMs,
     use({ now }) {
       const l = LANCER.lance
