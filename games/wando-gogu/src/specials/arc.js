@@ -18,6 +18,7 @@ import * as THREE from 'three'
 import { aimedEnemy, enemiesInCylinder, planarDistance } from './common.js'
 import { apDamage, apRadius, apDuration } from './power.js'
 import { hitCenterOf } from '../projectiles.js'
+import { saveTime, loadTime } from '../sim/saveData.js'
 
 export const ARC = {
   maxCharge: 100,
@@ -54,6 +55,11 @@ export function createArcKit(hero) {
 
   function fieldUp(now) {
     return !!state.field && now < state.field.until
+  }
+
+  // The field is its own visual too (effects.trackVisual).
+  function makeField({ radius, until, nextPulseAt }) {
+    return { kind: 'aura', unit: hero, color: 0x5ad1ff, radius, until, nextPulseAt }
   }
 
   function bolt(world, points, now, width = 1) {
@@ -116,14 +122,11 @@ export function createArcKit(hero) {
     cooldownMs: ARC.field.cooldownMs,
     use({ world, now }) {
       if (state.field) state.field.until = now
-      state.field = {
-        kind: 'aura',
-        unit: hero,
-        color: 0x5ad1ff,
+      state.field = makeField({
         radius: ARC.field.radius * apRadius(hero),
         until: now + ARC.field.durationMs * apDuration(hero),
         nextPulseAt: now,
-      }
+      })
       world.effects.trackVisual?.(state.field)
       return true
     },
@@ -204,6 +207,25 @@ export function createArcKit(hero) {
 
     onRespawn() {
       state.charge = 0
+    },
+
+    // (A bolt's visual is a 450 ms flash — not worth carrying over.)
+    toSave(ref) {
+      const { field: f, lastArc } = state
+      return {
+        charge: state.charge,
+        field: f && { radius: f.radius, until: f.until, nextPulseAt: f.nextPulseAt },
+        lastArc: lastArc && { hits: [...lastArc.hits].map(ref).filter((id) => id !== null), at: saveTime(lastArc.at) },
+      }
+    },
+
+    restoreSave(data, { unitById, world }) {
+      state.charge = data.charge
+      if (data.field) {
+        state.field = makeField(data.field)
+        world.effects.trackVisual?.(state.field)
+      }
+      if (data.lastArc) state.lastArc = { hits: new Set(data.lastArc.hits.map(unitById).filter(Boolean)), at: loadTime(data.lastArc.at) }
     },
 
     dispose() {

@@ -13,6 +13,8 @@
 // pylon's radius extends the taunt).
 import { enemiesInCylinder } from './common.js'
 import { apDamage, apRadius, apDuration } from './power.js'
+import { saveTime, loadTime } from '../sim/saveData.js'
+import * as THREE from 'three'
 
 export const BASTION = {
   shield: { cooldownMs: 12000, durationMs: 6000, hp: 400, radius: 2.6 },
@@ -42,6 +44,16 @@ export function createBastionKit(hero) {
   // For the shield-break blast (modifyIncomingDamage gets no world).
   let shieldWorld = null
 
+  // The shield and pylon are their own visuals too (effects.trackVisual).
+  function makeShield({ hp, maxHp, until, hitAt }) {
+    // AP makes it stronger, not bigger.
+    return { kind: 'bubble', unit: hero, radius: BASTION.shield.radius, hp, maxHp, until, hitAt, done: false }
+  }
+
+  function makePylon({ position, radius, protectRadius, until, taunted }) {
+    return { kind: 'pylon', team: hero.team, position, radius, protectRadius, until, taunted, done: false }
+  }
+
   function endShield() {
     if (state.shield) state.shield.done = true
     state.shield = null
@@ -64,16 +76,7 @@ export function createBastionKit(hero) {
     use({ world, now }) {
       endShield()
       const hp = BASTION.shield.hp * apDamage(hero)
-      state.shield = {
-        kind: 'bubble',
-        unit: hero,
-        radius: BASTION.shield.radius, // AP makes it stronger, not bigger
-        hp,
-        maxHp: hp,
-        until: now + BASTION.shield.durationMs * apDuration(hero),
-        hitAt: -Infinity,
-        done: false,
-      }
+      state.shield = makeShield({ hp, maxHp: hp, until: now + BASTION.shield.durationMs * apDuration(hero), hitAt: -Infinity })
       world.effects.trackVisual?.(state.shield)
       shieldWorld = world
       return true
@@ -89,16 +92,13 @@ export function createBastionKit(hero) {
     cooldownMs: BASTION.pylon.cooldownMs,
     use({ world, now }) {
       endPylon()
-      state.pylon = {
-        kind: 'pylon',
-        team: hero.team,
+      state.pylon = makePylon({
         position: hero.position.clone(),
         radius: BASTION.pylon.radius * apRadius(hero),
         protectRadius: BASTION.pylon.protectRadius * apRadius(hero),
         until: now + BASTION.pylon.durationMs * apDuration(hero),
         taunted: new Set(),
-        done: false,
-      }
+      })
       world.effects.trackVisual?.(state.pylon)
       return true
     },
@@ -192,6 +192,40 @@ export function createBastionKit(hero) {
 
     onRespawn() {
       state.charge = 0
+    },
+
+    toSave(ref) {
+      const { shield: s, pylon: p } = state
+      return {
+        charge: state.charge,
+        lastChargeAt: saveTime(state.lastChargeAt),
+        shield: s && { hp: s.hp, maxHp: s.maxHp, until: s.until, hitAt: saveTime(s.hitAt) },
+        pylon: p && {
+          position: p.position.toArray(),
+          radius: p.radius,
+          protectRadius: p.protectRadius,
+          until: p.until,
+          taunted: [...p.taunted].map(ref).filter((id) => id !== null),
+        },
+      }
+    },
+
+    restoreSave(data, { unitById, world }) {
+      state.charge = data.charge
+      state.lastChargeAt = loadTime(data.lastChargeAt)
+      if (data.shield) {
+        state.shield = makeShield({ ...data.shield, hitAt: loadTime(data.shield.hitAt) })
+        world.effects.trackVisual?.(state.shield)
+        shieldWorld = world
+      }
+      if (data.pylon) {
+        state.pylon = makePylon({
+          ...data.pylon,
+          position: new THREE.Vector3().fromArray(data.pylon.position),
+          taunted: new Set(data.pylon.taunted.map(unitById).filter(Boolean)),
+        })
+        world.effects.trackVisual?.(state.pylon)
+      }
     },
 
     dispose() {

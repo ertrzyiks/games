@@ -29,6 +29,12 @@
 //   gunDamageMult(now) → multiplier           on the hero's gun bolts
 //   badges(now) → [text|null × 3]             small HUD readouts per slot
 //   onRespawn(now), dispose()
+//   toSave(ref) → plain JSON data          the kit's own state, for a saved
+//                                          match; ref(unit) → its id or null
+//   restoreSave(data, { unitById, world }) loads toSave's data into a fresh
+//                                          kit, re-tracking its visuals
+// A kit with state must have both (test/kitSave.test.js checks each one
+// replays exactly across a save); the standard kit has none.
 import { createStandardKit } from './standard.js'
 import { createBastionKit } from './bastion.js'
 import { createMissileBoatKit } from './missileBoat.js'

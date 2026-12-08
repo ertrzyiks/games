@@ -53,6 +53,13 @@ export function createMissileBoatKit(hero) {
     return n
   }
 
+  // A new lock on `target`, with its marker (effects.trackVisual).
+  function addPaint(world, target, count, until) {
+    const visual = { kind: 'lock', unit: target, count, done: false }
+    paints.set(target, { count, until, visual })
+    world.effects.trackVisual?.(visual)
+  }
+
   function clearPaint(target) {
     const p = paints.get(target)
     if (!p) return
@@ -217,13 +224,8 @@ export function createMissileBoatKit(hero) {
       const existing = paints.get(target)
       if (existing) existing.until = now + MISSILE_BOAT.salvo.lockTtlMs
       if (lockCount() >= MISSILE_BOAT.salvo.maxLocks) return
-      if (existing) {
-        existing.count += 1
-      } else {
-        const visual = { kind: 'lock', unit: target, count: 1, done: false }
-        paints.set(target, { count: 1, until: now + MISSILE_BOAT.salvo.lockTtlMs, visual })
-        world.effects.trackVisual?.(visual)
-      }
+      if (existing) existing.count += 1
+      else addPaint(world, target, 1, now + MISSILE_BOAT.salvo.lockTtlMs)
       const p = paints.get(target)
       p.visual.count = p.count
     },
@@ -235,6 +237,24 @@ export function createMissileBoatKit(hero) {
     badges() {
       const n = lockCount()
       return [n ? `${n}` : null, null, null]
+    },
+
+    // Only the locks: the flares are a visual (the decoy itself is the
+    // hero's, saved with it) and missiles in flight aren't carried over.
+    toSave(ref) {
+      const locks = []
+      for (const [target, p] of paints) {
+        const id = ref(target)
+        if (id !== null) locks.push({ target: id, count: p.count, until: p.until })
+      }
+      return { locks }
+    },
+
+    restoreSave(data, { unitById, world }) {
+      for (const lock of data.locks) {
+        const target = unitById(lock.target)
+        if (target) addPaint(world, target, lock.count, lock.until)
+      }
     },
 
     dispose: clearAllPaints,

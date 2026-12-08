@@ -17,6 +17,7 @@ import * as THREE from 'three'
 import { aimLine, aimedEnemy, enemiesInCylinder } from './common.js'
 import { apDamage, apRadius, apDuration } from './power.js'
 import { hitCenterOf } from '../projectiles.js'
+import { saveTime, loadTime } from '../sim/saveData.js'
 
 export const WINGMAN = {
   count: 4,
@@ -86,22 +87,16 @@ export function createWingmanKit(hero) {
     return -1
   }
 
-  function spawnHornet(world, slot) {
-    const h = {
-      slot,
-      position: slotPoint(slot, new THREE.Vector3()),
-      heading: hero.getForwardVector(),
-      team: hero.team,
-      mode: 'wing',
-      absorb: 0,
-      lastCoverAt: -Infinity,
-      dive: null,
-      done: false,
-    }
-    h.kind = 'hornet'
+  // Adds a hornet to the wing; it's its own visual too (effects.trackVisual).
+  function addHornet(world, { slot, position, heading, mode = 'wing', absorb = 0, lastCoverAt = -Infinity, dive = null }) {
+    const h = { kind: 'hornet', slot, position, heading, team: hero.team, mode, absorb, lastCoverAt, dive, done: false }
     state.hornets.push(h)
     world.effects.trackVisual?.(h)
     return h
+  }
+
+  function spawnHornet(world, slot) {
+    return addHornet(world, { slot, position: slotPoint(slot, new THREE.Vector3()), heading: hero.getForwardVector() })
   }
 
   function removeHornet(h) {
@@ -321,6 +316,45 @@ export function createWingmanKit(hero) {
 
     onRespawn() {
       state.refill = true
+    },
+
+    // A diving hornet whose target has left the match keeps its fallback
+    // point, as it would have once the target died.
+    toSave(ref) {
+      return {
+        hornets: state.hornets.map((h) => ({
+          slot: h.slot,
+          position: h.position.toArray(),
+          heading: h.heading.toArray(),
+          mode: h.mode,
+          absorb: h.absorb,
+          lastCoverAt: saveTime(h.lastCoverAt),
+          dive: h.dive && { target: ref(h.dive.target), point: h.dive.point.toArray(), until: h.dive.until, damage: h.dive.damage, radius: h.dive.radius },
+        })),
+        lastRebuildAt: saveTime(state.lastRebuildAt),
+        mirrorUntil: state.mirrorUntil,
+        mirrorStartedAt: saveTime(state.mirrorStartedAt),
+        screenUntil: state.screenUntil,
+        refill: state.refill,
+      }
+    },
+
+    restoreSave(data, { unitById, world }) {
+      state.world = world
+      for (const h of data.hornets) {
+        addHornet(world, {
+          ...h,
+          position: new THREE.Vector3().fromArray(h.position),
+          heading: new THREE.Vector3().fromArray(h.heading),
+          lastCoverAt: loadTime(h.lastCoverAt),
+          dive: h.dive && { ...h.dive, target: unitById(h.dive.target), point: new THREE.Vector3().fromArray(h.dive.point) },
+        })
+      }
+      state.lastRebuildAt = loadTime(data.lastRebuildAt)
+      state.mirrorUntil = data.mirrorUntil
+      state.mirrorStartedAt = loadTime(data.mirrorStartedAt)
+      state.screenUntil = data.screenUntil
+      state.refill = data.refill
     },
 
     dispose() {

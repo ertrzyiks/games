@@ -68,11 +68,18 @@ export function createBomberKit(hero) {
     return apDamage(hero) * (climbing(now) ? BOMBER.climb.bombMult : 1)
   }
 
-  function drop(world, position, bomb) {
-    const b = { kind: 'bomb', position: position.clone(), velocity: state.velocity.clone(), landedAt: null, done: false, ...bomb }
-    b.position.y -= 1
+  // Adds a falling (or landed) bomb; it's its own visual too
+  // (effects.trackVisual).
+  function addBomb(world, { position, velocity, heavy, damage, radius, fuseMs, landedAt = null }) {
+    const b = { kind: 'bomb', position, velocity, heavy, damage, radius, fuseMs, landedAt, done: false }
     state.bombs.push(b)
     world.effects.trackVisual?.(b)
+  }
+
+  function drop(world, position, bomb) {
+    const start = position.clone()
+    start.y -= 1
+    addBomb(world, { ...bomb, position: start, velocity: state.velocity.clone() })
   }
 
   function endClimb() {
@@ -237,6 +244,46 @@ export function createBomberKit(hero) {
 
     onRespawn() {
       endClimb()
+    },
+
+    // (Climb Out's untargetable flag is the hero's own outOfReach, saved
+    // with it.)
+    toSave(ref) {
+      const softened = []
+      for (const [unit, s] of state.softened) {
+        const id = ref(unit)
+        if (id !== null) softened.push({ unit: id, count: s.count, at: s.at })
+      }
+      return {
+        carpet: state.carpet && { ...state.carpet },
+        climb: state.climb && { ...state.climb },
+        bombs: state.bombs.map((b) => ({
+          position: b.position.toArray(),
+          velocity: b.velocity.toArray(),
+          heavy: b.heavy,
+          damage: b.damage,
+          radius: b.radius,
+          fuseMs: b.fuseMs,
+          landedAt: b.landedAt,
+        })),
+        softened,
+        velocity: state.velocity.toArray(),
+        lastPosition: state.lastPosition && state.lastPosition.toArray(),
+      }
+    },
+
+    restoreSave(data, { unitById, world }) {
+      state.carpet = data.carpet && { ...data.carpet }
+      state.climb = data.climb && { ...data.climb }
+      for (const b of data.bombs) {
+        addBomb(world, { ...b, position: new THREE.Vector3().fromArray(b.position), velocity: new THREE.Vector3().fromArray(b.velocity) })
+      }
+      for (const s of data.softened) {
+        const unit = unitById(s.unit)
+        if (unit) state.softened.set(unit, { count: s.count, at: s.at })
+      }
+      state.velocity.fromArray(data.velocity)
+      state.lastPosition = data.lastPosition && new THREE.Vector3().fromArray(data.lastPosition)
     },
 
     dispose() {

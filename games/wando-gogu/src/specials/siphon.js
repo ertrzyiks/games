@@ -52,6 +52,16 @@ export function createSiphonKit(hero) {
     return overcharged(now) ? SIPHON.overcharge.damageMult : 1
   }
 
+  // The beam and the overcharge glow are their own visuals too
+  // (effects.trackVisual).
+  function makeDrain({ to, until, dps }) {
+    return { kind: 'beam', from: hero, to, color: 0xff4d6d, until, dps, done: false }
+  }
+
+  function makeOvercharge({ until }) {
+    return { kind: 'aura', unit: hero, radius: 2.4, color: 0xffb020, until }
+  }
+
   function endDrain() {
     if (state.drain) state.drain.done = true
     state.drain = null
@@ -80,15 +90,11 @@ export function createSiphonKit(hero) {
       const victim = aimedEnemy(world, hero, aimRay, target, SIPHON.drain)
       if (!victim) return false
       endDrain()
-      state.drain = {
-        kind: 'beam',
-        from: hero,
+      state.drain = makeDrain({
         to: victim,
-        color: 0xff4d6d,
         until: now + SIPHON.drain.durationMs * apDuration(hero),
         dps: SIPHON.drain.dps * apDamage(hero),
-        done: false,
-      }
+      })
       world.effects.trackVisual?.(state.drain)
       return true
     },
@@ -106,13 +112,7 @@ export function createSiphonKit(hero) {
       if (spend <= 0) return false
       hero.hp -= spend
       store(spend, now)
-      state.overcharge = {
-        kind: 'aura',
-        unit: hero,
-        radius: 2.4,
-        color: 0xffb020,
-        until: now + SIPHON.overcharge.durationMs * apDuration(hero),
-      }
+      state.overcharge = makeOvercharge({ until: now + SIPHON.overcharge.durationMs * apDuration(hero) })
       world.effects.trackVisual?.(state.overcharge)
       return true
     },
@@ -185,6 +185,30 @@ export function createSiphonKit(hero) {
 
     onRespawn() {
       state.stored.length = 0
+    },
+
+    // A drain whose target has left the match is simply over.
+    toSave(ref) {
+      const d = state.drain
+      const to = d ? ref(d.to) : null
+      return {
+        drain: d && to !== null ? { to, until: d.until, dps: d.dps } : null,
+        overcharge: state.overcharge && { until: state.overcharge.until },
+        stored: state.stored.map((e) => ({ ...e })),
+      }
+    },
+
+    restoreSave(data, { unitById, world }) {
+      const to = data.drain && unitById(data.drain.to)
+      if (to) {
+        state.drain = makeDrain({ ...data.drain, to })
+        world.effects.trackVisual?.(state.drain)
+      }
+      if (data.overcharge) {
+        state.overcharge = makeOvercharge(data.overcharge)
+        world.effects.trackVisual?.(state.overcharge)
+      }
+      state.stored = data.stored.map((e) => ({ ...e }))
     },
 
     dispose() {

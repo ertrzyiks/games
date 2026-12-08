@@ -7,11 +7,10 @@
 // References between units are written as ids (Simulation.refOf) and
 // resolved in a second pass, once every unit exists (linkUnit). Times are
 // match-clock timestamps (World.time), so they mean the same thing after a
-// reload. JSON has no -Infinity ("never happened"), so those are saved as
-// null (see time/untime).
+// reload (saveData.js writes the -Infinity "never happened" as null).
 //
-// Not here yet: each special kit's own state (charge meters, hornets,
-// bombs...). A restored hero gets the right kit, fresh.
+// A hero's special kit saves its own state (charge meters, hornets,
+// bombs...) through its toSave/restoreSave hooks — see specials/index.js.
 import * as THREE from 'three'
 import { Hero } from '../entities/Hero.js'
 import { Mob } from '../entities/Mob.js'
@@ -19,9 +18,8 @@ import { Tower } from '../entities/Tower.js'
 import { Stronghold } from '../entities/Stronghold.js'
 import { treeIdOf } from '../aiTrees/treeIds.js'
 import { SPECIAL_SLOTS } from '../config.js'
+import { saveTime as time, loadTime as untime } from './saveData.js'
 
-const time = (t) => (t === -Infinity ? null : t)
-const untime = (t) => (t == null ? -Infinity : t)
 const vec = (v) => v.toArray()
 const unvec = (a) => new THREE.Vector3().fromArray(a)
 
@@ -60,11 +58,11 @@ export function saveUnit(unit, sim) {
     data.lane = unit.lane
     data.guardedBy = ref(unit.guardedBy)
   }
-  if (unit.kind === 'hero') Object.assign(data, saveHero(unit))
+  if (unit.kind === 'hero') Object.assign(data, saveHero(unit, ref))
   return data
 }
 
-function saveHero(hero) {
+function saveHero(hero, ref) {
   return {
     role: hero.role,
     isPlayer: hero.isPlayer,
@@ -87,6 +85,9 @@ function saveHero(hero) {
     bounceFromYaw: hero.bounceFromYaw,
     bounceToYaw: hero.bounceToYaw,
     bounceStart: time(hero.bounceStart),
+    // The kit's own state (see specials/index.js), with the kit id it
+    // belongs to.
+    kit: { id: hero.kit.id, state: hero.kit.toSave ? hero.kit.toSave(ref) : null },
   }
 }
 
@@ -173,4 +174,12 @@ export function linkUnit(unit, data, sim) {
   unit.attackTarget = get(data.attackTarget)
   unit.tauntedBy = get(data.tauntedBy)
   if (unit.kind === 'tower') unit.guardedBy = get(data.guardedBy)
+  if (unit.kind === 'hero') restoreKit(unit, data.kit, sim)
+}
+
+// The kit's state goes back only into the kit it came from: if the ship
+// now gets a different kit (or a hero's kit can't restore), it starts fresh.
+function restoreKit(hero, saved, sim) {
+  if (!saved?.state || saved.id !== hero.kit.id || !hero.kit.restoreSave) return
+  hero.kit.restoreSave(saved.state, { unitById: (id) => sim.unitById(id), world: sim })
 }

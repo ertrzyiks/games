@@ -15,6 +15,7 @@
 import * as THREE from 'three'
 import { enemiesNearSegment, fanDirection } from './common.js'
 import { apDamage, apRadius, apDuration } from './power.js'
+import { saveTime, loadTime } from '../sim/saveData.js'
 
 export const LANCER = {
   // Damage = damagePerSpeed × the ship's cruise speed when the lance starts
@@ -37,6 +38,11 @@ export function createLancerKit(hero) {
     lance: null, // { prev, hitSet, endsAt, startedAt, refunded }
     lastLance: null, // the most recent lance (for the combos)
     trails: [], // { a, b, until, visual }
+  }
+
+  // A flame trail is its own visual too (effects.trackVisual).
+  function makeTrail({ a, b, until, dps, radius }) {
+    return { kind: 'trail', a, b, until, dps, radius }
   }
 
   const lance = {
@@ -81,14 +87,13 @@ export function createLancerKit(hero) {
       const to = from.clone().addScaledVector(dir, f.kickDistance)
       hero.dash = { dir, speed: f.kickDistance / (f.kickMs / 1000), until: now + f.kickMs }
       hero.faceForward()
-      const trail = {
-        kind: 'trail',
+      const trail = makeTrail({
         a: from,
         b: to,
         until: now + f.trailMs * apDuration(hero),
         dps: f.trailDps * apDamage(hero),
         radius: f.trailRadius * apRadius(hero),
-      }
+      })
       state.trails.push(trail)
       world.effects.trackVisual?.(trail)
       // Return Pass.
@@ -184,6 +189,45 @@ export function createLancerKit(hero) {
     // Slot 1 shows what a lance would deal right now.
     badges(now) {
       return [`${Math.round(lanceDamage(hero, now) * apDamage(hero))}`, null, null]
+    },
+
+    // The running lance and the last one (for the combos) are usually the
+    // same object; `sameLance` keeps them that way across a reload.
+    toSave(ref) {
+      const saveLance = (l) =>
+        l && {
+          prev: l.prev.toArray(),
+          hitSet: [...l.hitSet].map(ref).filter((id) => id !== null),
+          startedAt: saveTime(l.startedAt),
+          endsAt: l.endsAt,
+          refunded: l.refunded,
+          damage: l.damage,
+          radius: l.radius,
+        }
+      const same = !!state.lance && state.lance === state.lastLance
+      return {
+        lance: saveLance(state.lance),
+        lastLance: same ? null : saveLance(state.lastLance),
+        sameLance: same,
+        trails: state.trails.map((t) => ({ a: t.a.toArray(), b: t.b.toArray(), until: t.until, dps: t.dps, radius: t.radius })),
+      }
+    },
+
+    restoreSave(data, { unitById, world }) {
+      const loadLance = (l) =>
+        l && {
+          ...l,
+          prev: new THREE.Vector3().fromArray(l.prev),
+          hitSet: new Set(l.hitSet.map(unitById).filter(Boolean)),
+          startedAt: loadTime(l.startedAt),
+        }
+      state.lance = loadLance(data.lance)
+      state.lastLance = data.sameLance ? state.lance : loadLance(data.lastLance)
+      for (const t of data.trails) {
+        const trail = makeTrail({ ...t, a: new THREE.Vector3().fromArray(t.a), b: new THREE.Vector3().fromArray(t.b) })
+        state.trails.push(trail)
+        world.effects.trackVisual?.(trail)
+      }
     },
 
     dispose() {
