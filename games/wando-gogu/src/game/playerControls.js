@@ -15,7 +15,7 @@ export function createPlayerControls({ world, hero, hud, camera, isFrozen }) {
   }
 
   hud.abilityButton.addEventListener('pointerdown', () => {
-    world.useRoleAbility(hero, performance.now())
+    world.useRoleAbility(hero, world.time)
   })
 
   // The fire button is an auto-shoot TOGGLE: tap once and the gun fires
@@ -35,7 +35,7 @@ export function createPlayerControls({ world, hero, hud, camera, isFrozen }) {
   // Every special gets the crosshair line; ones that don't aim ignore it.
   function trySpecial(slot) {
     if (isFrozen()) return
-    world.useSpecial(hero, slot, performance.now(), { aimRay: getAimRay() })
+    world.useSpecial(hero, slot, world.time, { aimRay: getAimRay() })
   }
 
   // A special whose ability has `aim` (Strato Bomber's bombs) is held, not
@@ -49,7 +49,7 @@ export function createPlayerControls({ world, hero, hud, camera, isFrozen }) {
     const ability = abilityIn(slot)
     if (!ability?.aim) return trySpecial(slot)
     if (isFrozen() || aiming || !hero.alive || !hero.loadout.isUnlocked(slot)) return
-    if (!world.specialReady(hero, slot, performance.now())) return
+    if (!world.specialReady(hero, slot, world.time)) return
     aiming = { slot, ability }
   }
   function releaseSpecial(slot) {

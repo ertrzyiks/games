@@ -194,7 +194,7 @@ export const ACTIONS = {
     const { unit, world, now, dt } = ctx
     const aimMs = Math.max(0, unit.aimMs ?? 0)
 
-    // `now`/attackLastTickAt are ms (performance.now() convention, same as
+    // `now`/attackLastTickAt are ms (the match clock — World.time — same as
     // aimMs/attackIntervalMs); `dt` is seconds (unit.speed*dt convention) —
     // converted to ms here before comparing, since mixing the two units
     // would flag a false interruption on literally every tick.

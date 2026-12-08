@@ -21,8 +21,15 @@ function enabledTrees() {
 // See .scratch/wando-gogu-arts/map.md.
 export class World extends Simulation {
   constructor(scene) {
-    super({ effects: createEffectsSystem(scene), trees: enabledTrees() })
+    super({ trees: enabledTrees() })
     this.scene = scene
+    // The match's own clock, in ms: every `now` the live game hands the
+    // simulation, controls, camera and HUD. Advanced only by advanceClock
+    // (main.js, once per frame), so unlike performance.now() it doesn't run
+    // while the tab is hidden or the ship picker is up, and it's plain
+    // match state — a saved match can carry it across a page reload.
+    this.time = 0
+    this.effects = createEffectsSystem(scene, () => this.time)
     // Kill log: entries are { id, key, subject, verb, object, count, gold }
     // (subject/object = { label, team }). A kill identical to the latest
     // entry bumps its count instead of adding a line; eventLogVersion
@@ -36,6 +43,12 @@ export class World extends Simulation {
     // the latest tick. Costs nothing for every other unit.
     this.debugUnit = null
     this.debugTrace = {}
+  }
+
+  // Moves the match clock on by `dt` seconds and returns the new time (ms).
+  advanceClock(dt) {
+    this.time += dt * 1000
+    return this.time
   }
 
   get player() {

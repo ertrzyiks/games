@@ -78,7 +78,10 @@ const BOOST_FLAME_BACK_OFFSET = 1.1
 // that's still instant) gets a brief emissive flash on its target instead.
 const VISUAL_OFFSET_EASE_S = 0.15 // see trackProjectile
 
-export function createEffectsSystem(scene) {
+// `clock()` is the time update(now) is called with — the live game's
+// clock (World.time), so a visual started mid-tick and the update that ages
+// it measure time the same way.
+export function createEffectsSystem(scene, clock = () => performance.now()) {
   const projectiles = [] // { proj, mesh }
   const flashes = []
   const explosions = []
@@ -160,13 +163,13 @@ export function createEffectsSystem(scene) {
       mesh.position.copy(behind).addScaledVector(right, side * BOOST_FLAME_SIDE_OFFSET)
       mesh.quaternion.setFromUnitVectors(UP, backward) // cone tip trails away from the ship
       scene.add(mesh)
-      boostParticles.push({ mesh, start: performance.now() })
+      boostParticles.push({ mesh, start: clock() })
     }
   }
 
   function spawnFlash(target) {
     if (!target.mesh.material?.emissive) return
-    flashes.push({ unit: target, until: performance.now() + 120 })
+    flashes.push({ unit: target, until: clock() + 120 })
   }
 
   function spawnExplosion(point) {
@@ -175,7 +178,7 @@ export function createEffectsSystem(scene) {
     const mesh = new THREE.Mesh(geometry, material)
     mesh.position.copy(point)
     scene.add(mesh)
-    explosions.push({ mesh, start: performance.now(), duration: 320 })
+    explosions.push({ mesh, start: clock(), duration: 320 })
   }
 
   // An expanding, fading sphere out to `radius` — a nova or shrapnel burst.
@@ -186,7 +189,7 @@ export function createEffectsSystem(scene) {
     )
     mesh.position.copy(point)
     scene.add(mesh)
-    blasts.push({ mesh, start: performance.now() })
+    blasts.push({ mesh, start: clock() })
   }
 
   // Draws a special-attack object (specials/) until it's `done` or its

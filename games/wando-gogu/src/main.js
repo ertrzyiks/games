@@ -144,11 +144,13 @@ const showHitMarker = () => hud.showHitMarker()
 function animate() {
   requestAnimationFrame(animate)
   const dt = Math.min(clock.getDelta(), 0.1)
-  const now = performance.now()
   if (!shipChosen) {
     renderer.render(scene, camera)
     return
   }
+  // The match clock (World.time), not performance.now() — every timer in
+  // the game is a timestamp on this clock.
+  const now = world.advanceClock(dt)
 
   wando.steer = isFrozen() ? steering.getSteer() : lockOn.update(steering.getSteer(), now)
   controls.update(now, showHitMarker)
