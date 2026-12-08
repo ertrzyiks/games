@@ -312,6 +312,29 @@ test('Strato Bomber: Bunker Buster ignores tower protection and doubles on struc
   assert.equal(before - tower.hp, BOMBER.buster.damage * BOMBER.buster.structureMult)
 })
 
+test('Strato Bomber: a bomb keeps the ship’s speed and lands on the sight’s marker', () => {
+  const { sim, player } = setup('bomber')
+  player.position.y = 20
+  // Fly a moment so the kit measures the ship's ground speed.
+  let now = run(sim, 0, 300)
+  const buster = player.kit.abilities[1]
+  assert.equal(buster.aim.kind, 'bomb')
+  const marker = buster.aim.preview(now).start
+  assert.ok(marker.z < player.position.z - 3, 'the marker leads the ship')
+  const tower = sim.addUnit(new Tower(TEAM.ENEMY, marker.x, marker.z))
+  tower.aiTree = null
+  const before = tower.hp
+  assert.equal(sim.useSpecial(player, 'slot2', now), true)
+  const bomb = player.kit.state.bombs[0]
+  for (let i = 0; i < 120 && bomb.landedAt === null; i++) {
+    now += DT * 1000
+    sim.update(DT, now)
+  }
+  assert.ok(Math.hypot(bomb.position.x - marker.x, bomb.position.z - marker.z) < 1.5, 'landed on the marker')
+  run(sim, now, BOMBER.buster.fuseMs + 100, { playerFrozen: true })
+  assert.ok(tower.hp < before)
+})
+
 test('Strato Bomber: Climb Out lifts the ship out of mob and tower reach', () => {
   const { sim, player } = setup('bomber')
   const mob = sim.addUnit(new Mob(TEAM.ENEMY, 5, 0))

@@ -19,6 +19,7 @@ import { createPlayerControls } from './game/playerControls.js'
 import { createAiDebugMode } from './game/aiDebugMode.js'
 import { computeScannerMarks, computeLeadIndicator } from './game/targeting.js'
 import { createLockOn } from './game/lockOn.js'
+import { createBombSight } from './game/bombSight.js'
 import {
   TEAM,
   BASE_Z,
@@ -109,6 +110,8 @@ const controls = createPlayerControls({ world, hero: wando, hud, camera, isFroze
 // Enemy-hero lock-on: steers the ship to hold the crosshair on a locked
 // hero's lead point until it out-turns her or the player steers away hard.
 const lockOn = createLockOn({ world, hero: wando, camera })
+// Held bomb specials: ground marker + downward view (playerControls.aimPreview).
+const bombSight = createBombSight(scene)
 hud.restartButton.addEventListener('pointerdown', () => window.location.reload())
 
 // Start of match: the player picks her ship (see shipPicker.js). Until she
@@ -151,12 +154,15 @@ function animate() {
   controls.update(now, showHitMarker)
   if (!world.matchOver) world.update(dt, now, { playerFrozen: isFrozen() })
   aiDebug.update()
+  const bombAim = controls.aimPreview(now)
+  bombSight.update(bombAim, now)
+  pilotCamera.setBombSight(bombAim?.start ?? null)
   pilotCamera.update(now, dt)
 
   const crashed = pilotCamera.crashed
   hud.render({
     ...buildHudModel(world, wando, now),
-    crosshairVisible: !crashed,
+    crosshairVisible: !crashed && !bombAim,
     respawnSeconds: pilotCamera.respawnSeconds(now),
     scannerMarks: crashed ? [] : computeScannerMarks(world, wando, camera, lockOn.target),
     lead: crashed ? null : computeLeadIndicator(world, wando, camera, lockOn.target),

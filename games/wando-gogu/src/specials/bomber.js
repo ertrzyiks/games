@@ -5,6 +5,11 @@
 //   1 Carpet Bombs   2.5 s of bombs dropped under you, 30 each in 5 u
 //   2 Bunker Buster  one heavy bomb: lands, 1 s fuse, 250 in 8 u, ×2 vs
 //                    structures, ignores a guarded tower's protection
+//
+// Both bombs are aimed: holding the key shows a bomb sight (the camera
+// looks down, a marker shows where they'll fall — `aim.preview`) and
+// releasing it drops them. A bomb keeps the ship's ground speed as it
+// falls, so it lands ahead of the ship, not under it.
 //   3 Climb Out      5 s at top altitude where mobs and towers can't pick
 //                    you; your bombs deal +25%
 //
@@ -18,14 +23,15 @@ import { ALTITUDE_MAX } from '../config.js'
 import { terrainHeightAt } from '../terrain.js'
 
 export const BOMBER = {
-  carpet: { cooldownMs: 8000, durationMs: 2500, bombs: 14, damage: 30, radius: 5, wideOffset: 3.5 },
-  buster: { cooldownMs: 16000, damage: 250, radius: 8, structureMult: 2, fuseMs: 1000 },
+  carpet: { cooldownMs: 14000, durationMs: 2500, bombs: 14, damage: 30, radius: 5, wideOffset: 3.5 },
+  buster: { cooldownMs: 22000, damage: 250, radius: 8, structureMult: 2, fuseMs: 1000 },
   climb: { cooldownMs: 12000, durationMs: 5000, rate: 18, bombMult: 1.25 },
   fallSpeed: 30,
   softenedUp: { hits: 3, windowMs: 8000, mult: 1.5 },
 }
 
 const _side = new THREE.Vector3()
+const _fwd = new THREE.Vector3()
 
 export function createBomberKit(hero) {
   const state = {
@@ -33,6 +39,25 @@ export function createBomberKit(hero) {
     climb: null, // { until }
     bombs: [], // { kind: 'bomb', position, heavy, damage, radius, landedAt, fuseMs, done }
     softened: new Map(), // structure -> { count, at }
+    // The ship's ground velocity, measured from how far it actually moved
+    // last tick (turbo, dashes and being frozen all count). Bombs inherit it.
+    velocity: new THREE.Vector3(),
+    lastPosition: null,
+  }
+
+  // Where a bomb dropped from `from` right now lands (x, z, ground y), and
+  // how long it falls.
+  function impactOf(from, out = new THREE.Vector3()) {
+    let ground = terrainHeightAt(from.x, from.z)
+    // Two passes: the landing spot's own ground height sets the fall time.
+    let t = 0
+    for (let i = 0; i < 2; i++) {
+      t = Math.max(0, from.y - 1 - ground) / BOMBER.fallSpeed
+      out.set(from.x + state.velocity.x * t, 0, from.z + state.velocity.z * t)
+      ground = terrainHeightAt(out.x, out.z)
+    }
+    out.y = ground
+    return out
   }
 
   function climbing(now) {
@@ -44,7 +69,7 @@ export function createBomberKit(hero) {
   }
 
   function drop(world, position, bomb) {
-    const b = { kind: 'bomb', position: position.clone(), landedAt: null, done: false, ...bomb }
+    const b = { kind: 'bomb', position: position.clone(), velocity: state.velocity.clone(), landedAt: null, done: false, ...bomb }
     b.position.y -= 1
     state.bombs.push(b)
     world.effects.trackVisual?.(b)
@@ -82,8 +107,19 @@ export function createBomberKit(hero) {
     name: 'Carpet Bombs',
     icon: '💣',
     color: '#ff8a3c',
-    desc: 'For 2.5 s, drop a bomb under you every few metres: 30 damage in 5 u to mobs and structures. Never hits flying heroes.',
+    desc: 'Hold to aim, release to start a 2.5 s bombing run: a bomb every few metres, 30 damage in 5 u to mobs and structures. Never hits flying heroes.',
     cooldownMs: BOMBER.carpet.cooldownMs,
+    // The run's footprint: from where the first bomb lands to where the
+    // last one will if you keep flying straight.
+    aim: {
+      kind: 'bomb',
+      preview(now) {
+        const start = impactOf(hero.position)
+        const end = start.clone().addScaledVector(state.velocity, (BOMBER.carpet.durationMs * apDuration(hero)) / 1000)
+        end.y = terrainHeightAt(end.x, end.z)
+        return { start, end, radius: BOMBER.carpet.radius * apRadius(hero), wide: climbing(now) ? BOMBER.carpet.wideOffset : 0 }
+      },
+    },
     use({ now }) {
       const c = BOMBER.carpet
       const durationMs = c.durationMs * apDuration(hero)
@@ -97,8 +133,14 @@ export function createBomberKit(hero) {
     name: 'Bunker Buster',
     icon: '🏚',
     color: '#ffd24a',
-    desc: 'Drop a heavy bomb: after it lands, a 1 s fuse, then 250 in 8 u — double against towers and bases, ignoring tower protection.',
+    desc: 'Hold to aim, release to drop a heavy bomb: after it lands, a 1 s fuse, then 250 in 8 u — double against towers and bases, ignoring tower protection.',
     cooldownMs: BOMBER.buster.cooldownMs,
+    aim: {
+      kind: 'bomb',
+      preview() {
+        return { start: impactOf(hero.position), end: null, radius: BOMBER.buster.radius * apRadius(hero), wide: 0 }
+      },
+    },
     use({ world, now }) {
       const b = BOMBER.buster
       drop(world, hero.position, {
@@ -133,6 +175,14 @@ export function createBomberKit(hero) {
     state,
 
     update(world, dt, now) {
+      if (state.lastPosition && dt > 0) {
+        state.velocity.subVectors(hero.position, state.lastPosition).divideScalar(dt)
+        state.velocity.y = 0
+        // A respawn teleport isn't a velocity.
+        if (state.velocity.length() > 100) state.velocity.set(0, 0, 0)
+      }
+      state.lastPosition = (state.lastPosition ?? new THREE.Vector3()).copy(hero.position)
+
       if (state.climb) {
         if (now >= state.climb.until || !hero.alive) endClimb()
         else hero.position.y = Math.min(ALTITUDE_MAX, hero.position.y + BOMBER.climb.rate * dt)
@@ -148,7 +198,7 @@ export function createBomberKit(hero) {
             const bomb = { heavy: false, damage: BOMBER.carpet.damage * bombMult(now), radius: BOMBER.carpet.radius * apRadius(hero), fuseMs: 0 }
             if (climbing(now)) {
               // High Altitude Carpet: two rows, one under each wing.
-              const fwd = hero.getForwardVector()
+              const fwd = hero.getForwardVector(_fwd)
               _side.set(-fwd.z, 0, fwd.x).normalize().multiplyScalar(BOMBER.carpet.wideOffset)
               drop(world, hero.position.clone().add(_side), bomb)
               drop(world, hero.position.clone().sub(_side), { ...bomb })
@@ -163,6 +213,7 @@ export function createBomberKit(hero) {
         const b = state.bombs[i]
         if (b.landedAt === null) {
           const ground = terrainHeightAt(b.position.x, b.position.z)
+          b.position.addScaledVector(b.velocity, dt)
           b.position.y -= BOMBER.fallSpeed * dt
           if (b.position.y <= ground) {
             b.position.y = ground

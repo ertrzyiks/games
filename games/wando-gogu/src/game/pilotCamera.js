@@ -11,6 +11,12 @@ import { CRASH_FALL_MS, RESPAWN_MS } from '../config.js'
 const CHASE_DISTANCE = 7
 const CHASE_HEIGHT = 3
 const CRASH_VIEW_OFFSET = new THREE.Vector3(6, 9, 9)
+// Bomb sight: pulled back and up, looking steeply down at the marker. Far
+// enough back that the ship sits above the marker on screen, not over it.
+const BOMB_VIEW_BACK = 14
+const BOMB_VIEW_HEIGHT = 11
+const BOMB_LOOK_AHEAD = 2
+const BOMB_BLEND_MS = 180
 
 export function createPilotCamera(camera, hero) {
   let crash = null // null outside the death sequence
@@ -18,6 +24,10 @@ export function createPilotCamera(camera, hero) {
   const _camPos = new THREE.Vector3()
   const _lookAt = new THREE.Vector3()
   const _forward = new THREE.Vector3()
+  const _bombPos = new THREE.Vector3()
+  const _bombLook = new THREE.Vector3()
+  let bombPoint = null // where the held bomb lands, or null
+  let bombBlend = 0 // 0 = chase view, 1 = bomb sight
 
   function startCrash(now) {
     hero.mesh.visible = true
@@ -59,6 +69,11 @@ export function createPilotCamera(camera, hero) {
     respawnSeconds(now) {
       return crash?.phase === 'grounded' ? Math.ceil((RESPAWN_MS - (now - crash.countdownStart)) / 1000) : null
     },
+    // While the player holds a bomb, the view tips down at `point` (its
+    // landing spot); null returns to the chase view.
+    setBombSight(point) {
+      bombPoint = point
+    },
     update(now, dt) {
       if (wasAlive && !hero.alive) startCrash(now)
       wasAlive = hero.alive
@@ -75,8 +90,19 @@ export function createPilotCamera(camera, hero) {
         const forward = hero.getForwardVector(_forward)
         _camPos.copy(hero.position).addScaledVector(forward, -CHASE_DISTANCE)
         _camPos.y += CHASE_HEIGHT
+        _lookAt.copy(_camPos).add(forward)
+        const step = (dt * 1000) / BOMB_BLEND_MS
+        bombBlend = THREE.MathUtils.clamp(bombBlend + (bombPoint && hero.alive ? step : -step), 0, 1)
+        if (bombBlend > 0) {
+          if (bombPoint) _bombLook.copy(bombPoint).addScaledVector(forward, BOMB_LOOK_AHEAD)
+          _bombPos.copy(hero.position).addScaledVector(forward, -BOMB_VIEW_BACK)
+          _bombPos.y += BOMB_VIEW_HEIGHT
+          const t = bombBlend * bombBlend * (3 - 2 * bombBlend)
+          _camPos.lerp(_bombPos, t)
+          _lookAt.lerp(_bombLook, t)
+        }
         camera.position.copy(_camPos)
-        camera.lookAt(_lookAt.copy(_camPos).add(forward))
+        camera.lookAt(_lookAt)
       } else if (crash?.phase === 'grounded') {
         camera.position.copy(crash.crashPoint).add(CRASH_VIEW_OFFSET)
         camera.lookAt(crash.crashPoint)

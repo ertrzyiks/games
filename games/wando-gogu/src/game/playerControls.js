@@ -37,7 +37,38 @@ export function createPlayerControls({ world, hero, hud, camera, isFrozen }) {
     if (isFrozen()) return
     world.useSpecial(hero, slot, performance.now(), { aimRay: getAimRay() })
   }
-  hud.specialButtons.forEach((button, i) => button.addEventListener('pointerdown', () => trySpecial(SPECIAL_SLOTS[i])))
+
+  // A special whose ability has `aim` (Strato Bomber's bombs) is held, not
+  // tapped: pressing shows its sight (bomb view + ground marker), releasing
+  // uses it, Escape cancels. Only starts when the special could fire now.
+  let aiming = null // { slot, ability } while a key/button is held
+  function abilityIn(slot) {
+    return hero.kit?.abilities[SPECIAL_SLOTS.indexOf(slot)]
+  }
+  function pressSpecial(slot) {
+    const ability = abilityIn(slot)
+    if (!ability?.aim) return trySpecial(slot)
+    if (isFrozen() || aiming || !hero.alive || !hero.loadout.isUnlocked(slot)) return
+    if (!world.specialReady(hero, slot, performance.now())) return
+    aiming = { slot, ability }
+  }
+  function releaseSpecial(slot) {
+    if (aiming?.slot !== slot) return
+    aiming = null
+    trySpecial(slot)
+  }
+  hud.specialButtons.forEach((button, i) => {
+    const slot = SPECIAL_SLOTS[i]
+    button.addEventListener('pointerdown', (e) => {
+      button.setPointerCapture?.(e.pointerId)
+      pressSpecial(slot)
+    })
+    button.addEventListener('pointerup', () => releaseSpecial(slot))
+    button.addEventListener('pointercancel', () => {
+      if (aiming?.slot === slot) aiming = null
+    })
+  })
+  const SLOT_KEYS = { 1: 'slot1', 2: 'slot2', t: 'slot2', 3: 'slot3' }
 
   window.addEventListener('keydown', (e) => {
     if (e.key === ' ' || e.key === 'Enter') {
@@ -46,15 +77,20 @@ export function createPlayerControls({ world, hero, hud, camera, isFrozen }) {
     }
     const key = e.key.toLowerCase()
     if (key === 'f' && !e.repeat) setAutoFire(!autoFire)
-    if (e.key === '1') trySpecial('slot1')
-    if (e.key === '2' || key === 't') trySpecial('slot2')
-    // Just '3', no letter mirror like slot 2's 't' — 's' is already WASD
-    // pitch-down (see input.js's keyboardSteer).
-    if (e.key === '3') trySpecial('slot3')
+    // 1, 2/T, 3. Just '3', no letter mirror like slot 2's 't' — 's' is
+    // already WASD pitch-down (see input.js's keyboardSteer).
+    if (SLOT_KEYS[key] && !e.repeat) pressSpecial(SLOT_KEYS[key])
+    if (key === 'escape') aiming = null
     if (key === 'b') hud.toggleShop()
   })
   window.addEventListener('keyup', (e) => {
     if (e.key === ' ' || e.key === 'Enter') keyFiring = false
+    const key = e.key.toLowerCase()
+    if (SLOT_KEYS[key]) releaseSpecial(SLOT_KEYS[key])
+  })
+  // Losing focus mid-aim would otherwise leave the sight stuck on.
+  window.addEventListener('blur', () => {
+    aiming = null
   })
 
   // Shop — buying equips immediately; Simulation.buyModule checks gold and
@@ -74,8 +110,15 @@ export function createPlayerControls({ world, hero, hud, camera, isFrozen }) {
   return {
     // Fires the gun if the trigger is held or auto-fire is on. Bolts
     // travel (projectiles.js), so `onHit` fires when one actually lands.
+    // The gun holds fire while a bomb sight is up (the camera's looking at
+    // the ground).
     update(now, onHit) {
-      if ((autoFire || keyFiring) && !isFrozen()) world.fireGun(hero, now, getAimRay(), onHit)
+      if (aiming && (!hero.alive || isFrozen())) aiming = null
+      if ((autoFire || keyFiring) && !isFrozen() && !aiming) world.fireGun(hero, now, getAimRay(), onHit)
+    },
+    // The held special's sight — its aim.preview(now) — or null.
+    aimPreview(now) {
+      return aiming ? aiming.ability.aim.preview(now) : null
     },
   }
 }
