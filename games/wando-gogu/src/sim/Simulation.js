@@ -118,6 +118,13 @@ export class Simulation {
     this._fewUnits = []
     this._mobGrid = new SpatialGrid(MOB_GRID_CELL)
     this._candidates = [] // reused by every query
+    // Every unit gets a match-unique `id` (addUnit) that never changes, so
+    // a reference to it (a target, a killer, a projectile's owner) can be
+    // written down as a number and looked up again — see refOf/unitById.
+    // A unit leaves the map when it leaves the match (a cleaned-up mob, a
+    // replaced stronghold); dead heroes and towers stay.
+    this._nextUnitId = 1
+    this._unitsById = new Map()
     this.matchOver = false
     this.winner = null
     this._waveTimer = Object.fromEntries(TEAMS.map((team) => [team, MOB_WAVE_INTERVAL_MS]))
@@ -156,14 +163,21 @@ export class Simulation {
 
   // Adds any unit, routed by kind. Picks its AI tree unless the caller
   // already set one (`aiTree` present, even null). The player gets none.
+  // Gives the unit the next free id, unless it already carries one (a
+  // unit rebuilt from a saved match keeps its old id); ids already in the
+  // match are refused.
   addUnit(unit, { treeIndex } = {}) {
+    this._registerId(unit)
     unit.onDeath = () => this._handleDeath(unit)
     if (unit.kind === 'hero') this.heroes.push(unit)
     else if (unit.kind === 'tower') this.towers.push(unit)
     else if (unit.kind === 'mob') this.mobs.push(unit)
     else if (unit.kind === 'base') {
       const replaced = this.strongholds[unit.team]
-      if (replaced) this._fewUnits.splice(this._fewUnits.indexOf(replaced), 1)
+      if (replaced) {
+        this._fewUnits.splice(this._fewUnits.indexOf(replaced), 1)
+        this._unitsById.delete(replaced.id)
+      }
       this.strongholds[unit.team] = unit
     }
     if (unit.kind === 'mob') this._mobGrid.insert(unit)
@@ -173,6 +187,33 @@ export class Simulation {
     }
     this.onUnitAdded(unit)
     return unit
+  }
+
+  _registerId(unit) {
+    if (unit.id == null) {
+      unit.id = this._nextUnitId++
+    } else {
+      if (!Number.isInteger(unit.id) || unit.id < 1) throw new Error(`invalid unit id ${unit.id}`)
+      this._nextUnitId = Math.max(this._nextUnitId, unit.id + 1)
+    }
+    if (this._unitsById.has(unit.id)) throw new Error(`unit id ${unit.id} is already in this match`)
+    this._unitsById.set(unit.id, unit)
+  }
+
+  // ---- unit references -----------------------------------------------
+
+  // The unit with this id, or null if none is in the match (never was, or
+  // has left it). null/undefined in, null out.
+  unitById(id) {
+    return id == null ? null : this._unitsById.get(id) ?? null
+  }
+
+  // How to write down a reference to `unit`: its id while it's in this
+  // match, else null. A reference to a mob that's already been cleaned up
+  // (an old lastDamagedBy, a dead shooter's bolt) has nothing to point at
+  // once the match is rebuilt, so it's dropped rather than kept dangling.
+  refOf(unit) {
+    return unit != null && this._unitsById.get(unit.id) === unit ? unit.id : null
   }
 
   // Strongholds and towers for both teams. `towersPerLane` is 2 (the
@@ -540,8 +581,12 @@ export class Simulation {
     let kept = 0
     for (let i = 0; i < this.mobs.length; i++) {
       const mob = this.mobs[i]
-      if (mob.alive) this.mobs[kept++] = mob
-      else this.onUnitRemoved(mob)
+      if (mob.alive) {
+        this.mobs[kept++] = mob
+      } else {
+        this._unitsById.delete(mob.id)
+        this.onUnitRemoved(mob)
+      }
     }
     this.mobs.length = kept
   }
