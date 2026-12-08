@@ -8,7 +8,7 @@ import { Mob } from '../src/entities/Mob.js'
 import { HERO_ROLES, TEAM, SPECIAL_SLOTS, MODULE_CATALOG } from '../src/config.js'
 import { BASTION } from '../src/specials/bastion.js'
 import { MISSILE_BOAT } from '../src/specials/missileBoat.js'
-import { LANCER } from '../src/specials/lancer.js'
+import { LANCER, lanceDamage } from '../src/specials/lancer.js'
 import { WINGMAN } from '../src/specials/wingman.js'
 import { SIPHON } from '../src/specials/siphon.js'
 import { BOMBER } from '../src/specials/bomber.js'
@@ -143,7 +143,7 @@ test('Lancer: the lance pass hits an enemy on the path once; a quick flip resets
   assert.equal(sim.useSpecial(player, 'slot1', 0), true)
   let now = run(sim, 0, 600)
   assert.ok(player.position.z < -30, 'dashed ~35 u forward')
-  assert.equal(before - target.hp, LANCER.lance.damage, 'hit exactly once')
+  assert.ok(Math.abs(before - target.hp - lanceDamage(player, 0)) < 1e-9, 'hit exactly once')
   assert.equal(sim.specialReady(player, 'slot1', now), false)
   assert.equal(sim.useSpecial(player, 'slot2', now), true)
   assert.equal(sim.specialReady(player, 'slot1', now), true, 'Return Pass reset the lance')
@@ -188,7 +188,20 @@ test('Ability Power scales the Lancer lance', () => {
   const before = target.hp
   sim.useSpecial(player, 'slot1', 0)
   run(sim, 0, 600)
-  assert.equal(before - target.hp, LANCER.lance.damage * 1.5)
+  assert.ok(Math.abs(before - target.hp - lanceDamage(player, 0) * 1.5) < 1e-9)
+})
+
+test('Lancer: lance damage scales with the speed going in', () => {
+  const { sim, player } = setup('sleek')
+  const base = player.speed
+  assert.equal(lanceDamage(player, 0), LANCER.lance.damagePerSpeed * base)
+  player.speedBoost = { mult: 1.5, until: 1000 }
+  const target = enemyHero(sim, 0, 10, -15)
+  target.maxHp = target.hp = 1000
+  sim.useSpecial(player, 'slot1', 0)
+  run(sim, 0, 600)
+  assert.ok(Math.abs(1000 - target.hp - LANCER.lance.damagePerSpeed * base * 1.5) < 1e-9, 'boosted entry hits 1.5× harder')
+  assert.equal(player.kit.badges(2000)[0], `${Math.round(LANCER.lance.damagePerSpeed * base)}`, 'badge shows the live value')
 })
 
 test('Wingman: a full wing forms up beside the ship and gives covering fire', () => {
@@ -377,6 +390,22 @@ test('Arc Conductor: Chain Arc jumps between nearby enemies with falloff', () =>
   assert.equal(far.hp, hp, 'out of jump range')
 })
 
+test('Arc Conductor: a tier-3 Chain Arc runs much further, with less falloff', () => {
+  const { sim, player } = setup('arc')
+  player.loadout.abilityTiers.slot1 = 3
+  const { jumps, jumpRange, falloff } = ARC.chain.tier3
+  // A line of enemies spaced just inside the tier-3 jump range (beyond the
+  // base one), one more than the chain can reach.
+  const gap = jumpRange - 1
+  assert.ok(gap > ARC.chain.jumpRange)
+  const line = Array.from({ length: jumps + 2 }, (_, i) => enemyHero(sim, i * gap, 10, -20))
+  for (const u of line) u.maxHp = u.hp = 1000
+  assert.equal(sim.useSpecial(player, 'slot1', 0, { target: line[0] }), true)
+  const d = ARC.chain.damage
+  for (let i = 0; i <= jumps; i++) assert.ok(Math.abs(1000 - line[i].hp - d * (1 - falloff) ** i) < 1e-9, `link ${i}`)
+  assert.equal(line[jumps + 1].hp, 1000, 'past the last jump')
+})
+
 test('Arc Conductor: charge builds in flight; a full Grounding Rod spends it and stuns', () => {
   const { sim, player } = setup('arc')
   run(sim, 0, 1000, { playerFrozen: true })
@@ -394,7 +423,7 @@ test('Arc Conductor: charge builds in flight; a full Grounding Rod spends it and
 
 test('Arc Conductor: Static Field shocks nearby enemies and feeds charge', () => {
   const { sim, player } = setup('arc')
-  const foe = enemyHero(sim, 4, 10, 0)
+  const foe = enemyHero(sim, ARC.field.radius - 2, 10, 0)
   const before = foe.hp
   assert.equal(sim.useSpecial(player, 'slot2', 0), true)
   run(sim, 0, 1000, { playerFrozen: true })
