@@ -210,7 +210,63 @@ export function createProjectileSystem(world) {
     }
   }
 
-  return { fire, update, active, stats }
+  // Plain data for a saved match: every shot still in flight that is pure
+  // data. A shot with an onHit/onImpact callback (the player's bolts, with
+  // their hit marker and kit hooks; rockets and kit missiles, whose blast
+  // is the callback) can't be written down, and neither can one whose
+  // shooter has left the match — those are left out. Each lives a second
+  // or two, so losing them across a reload costs next to nothing.
+  // `refOf` turns a unit into its id (Simulation.refOf).
+  function toSave(refOf) {
+    const out = []
+    for (const p of active) {
+      const owner = refOf(p.owner)
+      if (p.done || p.onHit || p.onImpact || owner === null) continue
+      out.push({
+        owner,
+        kind: p.kind,
+        position: p.position.toArray(),
+        velocity: p.velocity.toArray(),
+        radius: p.radius,
+        damage: p.damage,
+        remaining: p.remaining,
+        age: p.age,
+        homing: p.homing ? { target: refOf(p.homing.target), turnRate: p.homing.turnRate } : null,
+        splash: p.splash ? { ...p.splash, kinds: [...p.splash.kinds] } : null,
+        pairKey: p.pairKey,
+      })
+    }
+    return out
+  }
+
+  // Puts toSave()'s shots back in flight. `unitById` (Simulation.unitById)
+  // turns ids back into units; a shot whose shooter isn't there is skipped.
+  function restoreSave(list, unitById) {
+    for (const s of list) {
+      const owner = unitById(s.owner)
+      if (!owner) continue
+      const p = {
+        owner,
+        team: owner.team,
+        kind: s.kind,
+        position: new THREE.Vector3().fromArray(s.position),
+        velocity: new THREE.Vector3().fromArray(s.velocity),
+        radius: s.radius,
+        damage: s.damage,
+        remaining: s.remaining,
+        age: s.age,
+        done: false,
+        homing: s.homing ? { target: unitById(s.homing.target), turnRate: s.homing.turnRate } : null,
+        splash: s.splash,
+        visualOffset: null,
+        pairKey: s.pairKey,
+      }
+      active.push(p)
+      world.effects?.trackProjectile?.(p)
+    }
+  }
+
+  return { fire, update, active, stats, toSave, restoreSave }
 }
 
 // Time for a projectile at `speed` from `from` to meet a target at `pos`

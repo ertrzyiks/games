@@ -106,6 +106,9 @@ export class Hero extends Unit {
     // Set by applyShipArchetype once the player picks a ship — null (1x)
     // until then, and always for AI heroes.
     this.shipArchetype = null
+    // ...and the ship family id it came from (visuals.js's SHIP_CHOICES),
+    // which is what a saved match records to pick the same ship again.
+    this.shipFamilyId = null
     // The player has a dedicated HP bar in the HUD instead.
     if (!isPlayer) attachHealthBar(this, 1.6)
     this.spawnPoint = new THREE.Vector3(spawnX, mesh.position.y, spawnZ)
@@ -221,6 +224,7 @@ export class Hero extends Unit {
     const arch = SHIP_ARCHETYPES[familyId]
     if (!arch) return
     this.shipArchetype = arch
+    this.shipFamilyId = familyId
     this.kit.dispose?.()
     this.kit = createKit(familyId, this)
     this.recomputeStats()

@@ -2,6 +2,7 @@ import { Simulation } from './sim/Simulation.js'
 import { createEffectsSystem } from './effects.js'
 import { createRubbleMesh, createMobMesh, createTowerMesh, createBaseMesh, createPlayerShipMesh, reloadModelAssignments } from './visuals.js'
 import { getTreesForUnitType } from './aiTrees/registry.js'
+import { tagTreeRoot } from './aiTrees/treeIds.js'
 import { terrainHeightAt } from './terrain.js'
 import { TEAM, MAX_LOG_ENTRIES } from './config.js'
 
@@ -43,6 +44,36 @@ export class World extends Simulation {
     // the latest tick. Costs nothing for every other unit.
     this.debugUnit = null
     this.debugTrace = {}
+  }
+
+  // ---- saving --------------------------------------------------------
+
+  // Simulation.toSave plus what only the live game has: its clock and
+  // the kill log. The AI debug view is a dev tool, not match state.
+  toSave() {
+    return {
+      ...super.toSave(),
+      time: this.time,
+      eventLog: structuredClone(this.eventLog),
+      eventLogVersion: this.eventLogVersion,
+      nextLogId: this._nextLogId,
+    }
+  }
+
+  // Simulation.restoreSave plus the scene state a match builds up as it
+  // plays: rubble where towers fell, and the telegraph line of any tower
+  // that was mid-aim.
+  restoreSave(data) {
+    super.restoreSave(data)
+    this.time = data.time
+    this.eventLog = structuredClone(data.eventLog)
+    this.eventLogVersion = data.eventLogVersion
+    this._nextLogId = data.nextLogId
+    for (const tower of this.towers) {
+      if (!tower.alive) this._showRubble(tower)
+      else if (tower.attackTarget && tower.aimMs > 0) this.effects.startAimLine(tower, tower.attackTarget)
+    }
+    return this
   }
 
   // Moves the match clock on by `dt` seconds and returns the new time (ms).
@@ -127,7 +158,7 @@ export class World extends Simulation {
     const entries = await Promise.all(
       ['mob', 'tower', 'hero'].map(async (key) => [
         key,
-        (await Promise.all(assignments[key].map((id) => fetch(`/api/ai-trees/${id}`).then((r) => r.json())))).map((t) => t.root),
+        (await Promise.all(assignments[key].map((id) => fetch(`/api/ai-trees/${id}`).then((r) => r.json())))).map((t) => tagTreeRoot(t.root, t.id)),
       ])
     )
     this.trees = Simulation.sameTreesForBothTeams(Object.fromEntries(entries))

@@ -17,6 +17,7 @@ import {
   INVENTORY_SIZE,
   MODULE_SELL_SHARE,
   MODULE_MAX_OWNED,
+  MODULE_CATALOG,
 } from '../config.js'
 
 export class Loadout {
@@ -32,6 +33,46 @@ export class Loadout {
     // def is the MODULE_CATALOG entry, paid what it cost (sell refunds
     // MODULE_SELL_SHARE of that).
     this.modules = new Array(INVENTORY_SIZE).fill(null)
+  }
+
+  // Plain data for a saved match. Modules are written down by id and looked
+  // up in MODULE_CATALOG again on restore, so a module's stats always come
+  // from the current config, not from the save.
+  toSave() {
+    return {
+      gold: this.gold,
+      xp: this.xp,
+      level: this.level,
+      abilityPoints: this.abilityPoints,
+      abilityTiers: { ...this.abilityTiers },
+      modules: this.modules.map((m) => (m ? { id: m.def.id, paid: m.paid } : null)),
+    }
+  }
+
+  // Loads toSave()'s data into this (fresh) loadout. Lenient about a save
+  // that no longer fits the config: a module that's gone from the catalog,
+  // or doesn't fit the inventory any more, is refunded what was paid for
+  // it; tiers for abilities that no longer exist are dropped, and level
+  // and tiers are clamped to the current limits.
+  restoreSave(data) {
+    this.gold = data.gold
+    this.xp = data.xp
+    this.level = Math.max(1, Math.min(MAX_LEVEL, data.level))
+    this.abilityPoints = data.abilityPoints
+    for (const id of ABILITY_IDS) {
+      this.abilityTiers[id] = Math.max(0, Math.min(ABILITY_MAX_TIER, data.abilityTiers?.[id] ?? 0))
+    }
+    this.modules.fill(null)
+    let slot = 0
+    for (const saved of data.modules ?? []) {
+      if (!saved) {
+        slot++
+        continue
+      }
+      const def = MODULE_CATALOG.find((m) => m.id === saved.id)
+      if (def && !def.consumable && slot < INVENTORY_SIZE) this.modules[slot++] = { def, paid: saved.paid }
+      else this.gold += saved.paid
+    }
   }
 
   // Every equipped module's catalog entry, in slot order.

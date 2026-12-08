@@ -22,6 +22,16 @@ export function seedRandom(seed) {
   state = seed | 0
 }
 
+// The generator's whole state, for a saved match to carry across a page
+// reload so the sequence carries on where it left off.
+export function getRandomState() {
+  return state
+}
+
+export function setRandomState(saved) {
+  state = saved | 0
+}
+
 // A fresh seed for callers that want variety but still want to log or
 // reuse the seed they got.
 export function randomSeed() {

@@ -7,6 +7,7 @@ const treeModules = import.meta.glob('./trees/*.json', { eager: true, import: 'd
 import assignments from './assignments.json'
 import { validateTree } from './validate.js'
 import { migrateTree } from './schema.js'
+import { tagTreeRoot } from './treeIds.js'
 
 const TREES_BY_ID = {}
 for (const tree of Object.values(treeModules)) {
@@ -30,5 +31,5 @@ if (import.meta.env?.DEV) {
 // whole mob wave instead of re-picking per id.
 export function getTreesForUnitType(unitType) {
   const ids = assignments[unitType] ?? []
-  return ids.map((id) => TREES_BY_ID[id]?.root).filter(Boolean)
+  return ids.map((id) => tagTreeRoot(TREES_BY_ID[id]?.root, id)).filter(Boolean)
 }

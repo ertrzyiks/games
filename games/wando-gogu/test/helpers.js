@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { migrateTree } from '../src/aiTrees/schema.js'
+import { tagTreeRoot } from '../src/aiTrees/treeIds.js'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const TREES_DIR = path.join(ROOT, 'src/aiTrees/trees')
@@ -21,7 +22,7 @@ export function allTrees() {
 
 export function defaultAssignments() {
   const enabled = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/aiTrees/assignments.json'), 'utf-8'))
-  const slot = (key) => enabled[key].map((id) => readTree(id).root)
+  const slot = (key) => enabled[key].map((id) => tagTreeRoot(readTree(id).root, id))
   const side = () => ({ mob: slot('mob'), tower: slot('tower'), hero: slot('hero') })
   return { ally: side(), enemy: side() }
 }

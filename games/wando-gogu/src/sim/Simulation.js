@@ -32,7 +32,8 @@ import { Mob, randomLaneX } from '../entities/Mob.js'
 import { Tower } from '../entities/Tower.js'
 import { Stronghold } from '../entities/Stronghold.js'
 import { Hero } from '../entities/Hero.js'
-import { random } from '../rng.js'
+import { random, getRandomState, setRandomState } from '../rng.js'
+import { saveUnit, createUnit, restoreTree, linkUnit } from './matchSave.js'
 import { nearestEnemyInRadius, unitsInRadius } from './queries.js'
 import { SpatialGrid } from './SpatialGrid.js'
 import {
@@ -265,6 +266,53 @@ export class Simulation {
         if (byLineup && !hero.isPlayer) hero.treeIndex = i
       })
     }
+  }
+
+  // ---- saving --------------------------------------------------------
+
+  // The whole match as plain, JSON-safe data — units (see matchSave.js),
+  // wave timers, shots in flight that can be written down (see
+  // projectiles.js's toSave) and the RNG — for restoreSave to rebuild it
+  // after a page reload. Units are listed in the order they were added,
+  // so the rebuilt lists (and every tie-break that depends on them) match.
+  // Dead mobs are skipped: the end of the tick would have cleaned them up.
+  toSave() {
+    const units = [...this._fewUnits, ...this.mobs.filter((m) => m.alive)]
+    return {
+      units: units.map((unit) => saveUnit(unit, this)),
+      nextUnitId: this._nextUnitId,
+      waveTimer: { ...this._waveTimer },
+      pendingSpawns: this._pendingSpawns.map((s) => ({ ...s })),
+      matchOver: this.matchOver,
+      winner: this.winner,
+      projectiles: this.projectiles.toSave((u) => this.refOf(u)),
+      rng: getRandomState(),
+    }
+  }
+
+  // Rebuilds a toSave() match inside this one, which must be freshly
+  // constructed (no units yet) with the trees and lanes to play it with.
+  // Units come back through addUnit (so onUnitAdded runs: World adds their
+  // meshes), then get their references to each other. The RNG goes last,
+  // so any random pick made while restoring doesn't shift its sequence.
+  restoreSave(data) {
+    if (this._unitsById.size) throw new Error('restoreSave needs an empty match')
+    const restored = data.units.map((unitData) => {
+      const unit = createUnit(unitData)
+      restoreTree(unit, unitData, this)
+      this.addUnit(unit, { treeIndex: unitData.treeIndex })
+      return [unit, unitData]
+    })
+    for (const [unit, unitData] of restored) linkUnit(unit, unitData, this)
+    this._nextUnitId = Math.max(this._nextUnitId, data.nextUnitId)
+    Object.assign(this._waveTimer, data.waveTimer)
+    this._pendingSpawns = data.pendingSpawns.map((s) => ({ ...s }))
+    this.matchOver = data.matchOver
+    this.winner = data.winner
+    this.projectiles.restoreSave(data.projectiles, (id) => this.unitById(id))
+    this._mobGrid.rebuild(this.mobs)
+    setRandomState(data.rng)
+    return this
   }
 
   // ---- queries -------------------------------------------------------
