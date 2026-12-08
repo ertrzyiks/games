@@ -12,6 +12,9 @@
 //                 ('100' = no filter).
 // Ties go to the candidate seen last.
 //
+// A unit flagged `outOfReach` (Strato Bomber's Climb Out) can only be
+// picked by heroes.
+//
 // A taunted unit (`unit.tauntedBy`, set by Hardlight Bastion's Challenge
 // Pylon — specials/bastion.js) gets its taunter whenever it's in range,
 // whatever the filters ask for.
@@ -24,6 +27,8 @@ export function nearestEnemyInRadius(candidates, unit, radius, unitType, attacki
   for (let i = 0; i < candidates.length; i++) {
     const other = candidates[i]
     if (!other.alive || other.team === unit.team || other === unit) continue
+    // Climbed out of reach (Strato Bomber): only heroes can still pick it.
+    if (other.outOfReach && unit.kind !== 'hero') continue
     if (unitType && unitType !== 'any') {
       const matches = unitType === 'player' ? other.isPlayer : other.kind === unitType
       if (!matches) continue

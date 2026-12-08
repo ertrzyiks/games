@@ -14,9 +14,8 @@
 // twice as much) and Last Stand (dive while screening: the hornets blow
 // up in a ring around you instead).
 import * as THREE from 'three'
-import { aimLine, enemiesInCylinder } from './common.js'
+import { aimLine, aimedEnemy, enemiesInCylinder } from './common.js'
 import { apDamage, apRadius, apDuration } from './power.js'
-import { otherTeam } from '../config.js'
 import { hitCenterOf } from '../projectiles.js'
 
 export const WINGMAN = {
@@ -121,28 +120,9 @@ export function createWingmanKit(hero) {
     for (const u of enemiesInCylinder(world, point, radius, hero.team, radius + 2)) u.takeDamage(damage, hero, now)
   }
 
-  // The enemy nearest the crosshair line (within a narrow cone), for Dive
-  // Strike. A bot passes its target instead.
+  // The enemy nearest the crosshair line, for Dive Strike.
   function diveTarget(world, aimRay, target) {
-    if (!aimRay) return target?.alive ? target : null
-    const { origin, forward } = aimLine(hero, aimRay)
-    const cosMax = Math.cos(THREE.MathUtils.degToRad(WINGMAN.dive.coneDeg))
-    const enemy = otherTeam(hero.team)
-    let best = null
-    let bestCos = cosMax
-    const ahead = origin.clone().addScaledVector(forward, WINGMAN.dive.range / 2)
-    for (const u of world.candidatesNear(ahead.x, ahead.z, WINGMAN.dive.range / 2 + 10)) {
-      if (!u.alive || u.team !== enemy) continue
-      hitCenterOf(u, _p).sub(origin)
-      const dist = _p.length()
-      if (dist > WINGMAN.dive.range || dist < 1) continue
-      const c = _p.dot(forward) / dist
-      if (c > bestCos) {
-        bestCos = c
-        best = u
-      }
-    }
-    return best
+    return aimedEnemy(world, hero, aimRay, target, WINGMAN.dive)
   }
 
   const mirror = {

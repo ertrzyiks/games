@@ -109,7 +109,7 @@ function abilityHtml(a, i) {
     <div class="ability-top">
       <span class="key">${i + 1}</span>
       <span class="ability-icon">${esc(a.icon)}</span>
-      <div><div class="ability-name">${esc(a.name)}</div><div class="ability-meta">${esc(a.role)} · ${esc(a.cooldownS)} s cooldown</div></div>
+      <div><div class="ability-name">${esc(a.name)}</div><div class="ability-meta">${esc(a.role)} · ${a.cooldownS ? `${esc(a.cooldownS)} s cooldown` : 'no cooldown'}</div></div>
     </div>
     <div class="ability-summary">${esc(a.summary)}</div>
     <div class="numbers">${esc(a.numbers)}</div>

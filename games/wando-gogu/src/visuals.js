@@ -9,6 +9,9 @@ import * as wedge from './models/wedge.js'
 import * as spidr from './models/spidr.js'
 import * as brute from './models/brute.js'
 import * as wingmanShip from './models/ships/wingman.js'
+import * as stealthShip from './models/ships/stealth.js'
+import * as bomberShip from './models/ships/bomber.js'
+import * as tractorShip from './models/ships/tractor.js'
 import modelAssignments from './modelAssignments.json' with { type: 'json' }
 
 // Unit meshes come from the active model theme (src/models/*). Each family
@@ -51,7 +54,26 @@ const wingman = {
   shipBlurb: 'Escort leader — flies with a wing of four hornet drones that take your orders.',
   fighter: wingmanShip.fighter,
 }
-export const SHIP_CHOICES = [armor, sleek, drone, wingman]
+// The round-3 heroes, each on one of the new hero ship models.
+const siphon = {
+  id: 'siphon',
+  name: 'Siphon Reactor',
+  shipBlurb: 'Duelist — burns its own HP to hit harder, drains enemies to refill, dumps it all in a burst.',
+  fighter: stealthShip.fighter,
+}
+const bomber = {
+  id: 'bomber',
+  name: 'Strato Bomber',
+  shipBlurb: 'Bomber — carpets the lane, busts towers, climbs out of reach. Its bombs never hit heroes.',
+  fighter: bomberShip.fighter,
+}
+const arc = {
+  id: 'arc',
+  name: 'Arc Conductor',
+  shipBlurb: 'Skirmisher — builds static flying through crowds, then chains lightning between them.',
+  fighter: tractorShip.fighter,
+}
+export const SHIP_CHOICES = [armor, sleek, drone, wingman, siphon, bomber, arc]
 
 // Origin heights of the original primitive meshes (their centers) — the
 // game positions health bars etc. relative to these.

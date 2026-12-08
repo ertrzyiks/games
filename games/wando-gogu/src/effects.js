@@ -193,7 +193,10 @@ export function createEffectsSystem(scene) {
   // `until` passes. Kinds: 'bubble' (a shield around obj.unit, dimming
   // with hp), 'pylon' (a beacon with its taunt radius),
   // 'trail' (a burning line a→b), 'lock' (a marker over a painted unit,
-  // one pip per lock), 'flares' (decoy sparks at position).
+  // one pip per lock), 'flares' (decoy sparks at position), 'hornet'
+  // (a Wingman drone), 'beam' (a tether from obj.from to obj.to), 'aura'
+  // (a glowing ring around obj.unit), 'bomb' (a falling bomb at
+  // obj.position) and 'arc' (a jagged lightning bolt through obj.points).
   function trackVisual(obj) {
     const build = VISUAL_BUILDERS[obj.kind]
     if (!build) return
@@ -485,6 +488,149 @@ const VISUAL_BUILDERS = {
           const a = angle + now / 250
           spark.position.set(Math.cos(a) * 1.6, Math.sin(now / 90 + angle) * 0.6, Math.sin(a) * 1.6)
         }
+      },
+    }
+  },
+  // Siphon's Drain Beam: a pulsing tether between two units' hit centres.
+  beam(obj) {
+    const geometry = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()])
+    const mesh = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: obj.color ?? 0xff4d6d, transparent: true }))
+    mesh.frustumCulled = false
+    const core = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.18, 1, 6, 1, true),
+      new THREE.MeshBasicMaterial({ color: obj.color ?? 0xff4d6d, transparent: true, opacity: 0.55, depthWrite: false })
+    )
+    mesh.add(core)
+    const a = new THREE.Vector3()
+    const b = new THREE.Vector3()
+    const place = () => {
+      a.copy(obj.from.position).setY(obj.from.position.y + (obj.from.hitCenterY ?? 0))
+      b.copy(obj.to.position).setY(obj.to.position.y + (obj.to.hitCenterY ?? 0))
+      geometry.attributes.position.setXYZ(0, a.x, a.y, a.z)
+      geometry.attributes.position.setXYZ(1, b.x, b.y, b.z)
+      geometry.attributes.position.needsUpdate = true
+      const length = a.distanceTo(b)
+      core.position.copy(a).add(b).multiplyScalar(0.5)
+      core.scale.set(1, Math.max(length, 0.01), 1)
+      if (length > 1e-6) core.quaternion.setFromUnitVectors(UP, b.clone().sub(a).normalize())
+    }
+    place()
+    return {
+      mesh,
+      update(now) {
+        place()
+        core.material.opacity = 0.35 + 0.3 * Math.sin(now / 45)
+      },
+    }
+  },
+  // A glowing ring (plus a faint dome) that rides with obj.unit: Siphon's
+  // Overcharge, Arc Conductor's Static Field.
+  aura(obj) {
+    const color = obj.color ?? 0x5ad1ff
+    const mesh = new THREE.Group()
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(obj.radius, 0.1, 6, 48),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.7, depthWrite: false })
+    )
+    ring.rotation.x = Math.PI / 2
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(obj.radius, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false })
+    )
+    mesh.add(ring, dome)
+    return {
+      mesh,
+      update(now) {
+        mesh.position.copy(obj.unit.position)
+        ring.material.opacity = 0.45 + 0.3 * Math.sin(now / 70)
+        ring.rotation.z = now / 400
+        dome.material.opacity = 0.06 + 0.04 * Math.sin(now / 90)
+      },
+    }
+  },
+  // Strato Bomber's bombs: a finned capsule, bigger for the Bunker Buster,
+  // whose light blinks while its fuse burns on the ground.
+  bomb(obj) {
+    const size = obj.heavy ? 1.8 : 1
+    const mesh = new THREE.Group()
+    const body = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.22 * size, 0.5 * size, 4, 8),
+      new THREE.MeshStandardMaterial({ color: 0x3a4250, roughness: 0.5, metalness: 0.4 })
+    )
+    const fins = new THREE.Mesh(
+      new THREE.BoxGeometry(0.7 * size, 0.2 * size, 0.06 * size),
+      new THREE.MeshStandardMaterial({ color: 0x252a33 })
+    )
+    fins.position.y = 0.42 * size
+    const fins2 = fins.clone()
+    fins2.rotation.y = Math.PI / 2
+    const light = new THREE.Mesh(new THREE.SphereGeometry(0.1 * size, 6, 4), new THREE.MeshBasicMaterial({ color: 0xffd24a }))
+    light.position.y = -0.1 * size
+    light.position.z = 0.22 * size
+    mesh.add(body, fins, fins2, light)
+    return {
+      mesh,
+      update(now) {
+        mesh.position.copy(obj.position)
+        mesh.position.y += 0.5 * size
+        light.visible = obj.landedAt === null || Math.floor(now / 90) % 2 === 0
+      },
+    }
+  },
+  // Arc Conductor's lightning: a jagged chain of glowing tube segments
+  // through obj.points, re-jagged every few frames so it crackles, fading
+  // out by obj.until.
+  arc(obj) {
+    const segs = 5
+    const width = obj.width ?? 1
+    const coreMat = new THREE.MeshBasicMaterial({ color: 0xeaffff, transparent: true })
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0x5ad1ff, transparent: true, opacity: 0.45, depthWrite: false })
+    const coreGeo = new THREE.CylinderGeometry(0.07 * width, 0.07 * width, 1, 5, 1, true)
+    const glowGeo = new THREE.CylinderGeometry(0.22 * width, 0.22 * width, 1, 6, 1, true)
+    const mesh = new THREE.Group()
+    const pieces = []
+    const count = (obj.points.length - 1) * segs
+    for (let i = 0; i < count; i++) {
+      const core = new THREE.Mesh(coreGeo, coreMat)
+      const glow = new THREE.Mesh(glowGeo, glowMat)
+      mesh.add(core, glow)
+      pieces.push([core, glow])
+    }
+    const nodes = Array.from({ length: count + 1 }, () => new THREE.Vector3())
+    const jag = 0.9 * width
+    const dir = new THREE.Vector3()
+    const crackle = () => {
+      let k = 0
+      for (let i = 0; i < obj.points.length - 1; i++) {
+        for (let j = 0; j < segs; j++) {
+          nodes[k].lerpVectors(obj.points[i], obj.points[i + 1], j / segs)
+          if (j > 0) nodes[k].add(dir.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(jag))
+          k++
+        }
+      }
+      nodes[k].copy(obj.points[obj.points.length - 1])
+      pieces.forEach(([core, glow], i) => {
+        const a = nodes[i]
+        const b = nodes[i + 1]
+        dir.subVectors(b, a)
+        const length = dir.length()
+        for (const m of [core, glow]) {
+          m.position.copy(a).add(b).multiplyScalar(0.5)
+          m.scale.set(1, Math.max(length, 0.01), 1)
+          if (length > 1e-6) m.quaternion.setFromUnitVectors(UP, dir.normalize())
+        }
+      })
+    }
+    crackle()
+    const start = obj.startedAt ?? obj.until - 300
+    let frame = 0
+    return {
+      mesh,
+      update(now) {
+        if (++frame % 3 === 0) crackle()
+        const t = Math.max(0, Math.min(1, (obj.until - now) / Math.max(1, obj.until - start)))
+        coreMat.opacity = t
+        glowMat.opacity = 0.45 * t
       },
     }
   },

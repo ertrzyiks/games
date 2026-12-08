@@ -10,6 +10,11 @@ import { BASTION } from '../src/specials/bastion.js'
 import { MISSILE_BOAT } from '../src/specials/missileBoat.js'
 import { LANCER } from '../src/specials/lancer.js'
 import { WINGMAN } from '../src/specials/wingman.js'
+import { SIPHON } from '../src/specials/siphon.js'
+import { BOMBER } from '../src/specials/bomber.js'
+import { ARC } from '../src/specials/arc.js'
+import { Tower } from '../src/entities/Tower.js'
+import { terrainHeightAt } from '../src/terrain.js'
 
 const DT = 1 / 60
 
@@ -229,4 +234,155 @@ test('Wingman: Dive Strike sends the wing into the target, then it rebuilds', ()
   assert.equal(player.kit.state.hornets.length, 0)
   run(sim, now, WINGMAN.rebuildMs + 100, { playerFrozen: true })
   assert.equal(player.kit.state.hornets.length, 1, 'rebuilds one at a time')
+})
+
+// A bare-sim stand-in for the crosshair: straight ahead of the ship.
+const aimAhead = (player) => ({ origin: player.position.clone(), direction: player.getForwardVector() })
+
+test('Siphon: Drain Beam steals HP from the aimed enemy and heals the ship', () => {
+  const { sim, player } = setup('siphon')
+  const foe = enemyHero(sim, 0, 10, -20)
+  player.hp = player.maxHp - 200
+  const before = foe.hp
+  assert.equal(sim.useSpecial(player, 'slot1', 0, { target: foe }), true)
+  run(sim, 0, 1000, { playerFrozen: true })
+  const dealt = before - foe.hp
+  assert.ok(Math.abs(dealt - SIPHON.drain.dps) < 2, `~30 drained in 1 s (got ${dealt})`)
+  assert.ok(Math.abs(player.hp - (player.maxHp - 200) - dealt * SIPHON.drain.healShare) < 1e-6)
+})
+
+test('Siphon: the drain breaks when the target gets too far away', () => {
+  const { sim, player } = setup('siphon')
+  const foe = enemyHero(sim, 0, 10, -20)
+  sim.useSpecial(player, 'slot1', 0, { target: foe })
+  foe.position.z = -80
+  run(sim, 0, 100, { playerFrozen: true })
+  assert.equal(player.kit.state.drain, null)
+})
+
+test('Siphon: Overcharge burns HP for gun damage; Capacitor Dump bursts what was stored', () => {
+  const { sim, player } = setup('siphon')
+  const full = player.maxHp
+  assert.equal(sim.useSpecial(player, 'slot2', 0), true)
+  const spent = full * SIPHON.overcharge.hpShare
+  assert.ok(Math.abs(player.hp - (full - spent)) < 1e-6)
+  assert.equal(player.kit.gunDamageMult(10), SIPHON.overcharge.damageMult)
+
+  const near = enemyHero(sim, 6, 10, 0)
+  const before = near.hp
+  const leftMs = SIPHON.overcharge.durationMs - 1000
+  assert.equal(sim.useSpecial(player, 'slot3', 1000), true)
+  // Stored HP × overcharge, plus Critical Mass for the 5 s it had left.
+  const expected = spent * SIPHON.overcharge.damageMult + (SIPHON.criticalMassPerSecond * leftMs) / 1000
+  assert.ok(Math.abs(before - near.hp - expected) < 1e-6)
+  assert.equal(player.kit.gunDamageMult(1001), 1, 'Critical Mass spent the overcharge')
+  assert.equal(sim.useSpecial(player, 'slot3', 50000), false, 'nothing stored, nothing to dump (no cooldown spent)')
+})
+
+test('Siphon: Overcharge never takes the last HP', () => {
+  const { sim, player } = setup('siphon')
+  player.hp = 5
+  sim.useSpecial(player, 'slot2', 0)
+  assert.equal(player.hp, 1)
+})
+
+test('Strato Bomber: carpet bombs hit mobs below but never a flying hero', () => {
+  const { sim, player } = setup('bomber')
+  const mob = sim.addUnit(new Mob(TEAM.ENEMY, 0, 0))
+  mob.aiTree = null
+  const hero = enemyHero(sim, 1, 10, 0)
+  const heroBefore = hero.hp
+  const mobBefore = mob.hp
+  assert.equal(sim.useSpecial(player, 'slot1', 0), true)
+  run(sim, 0, 1500, { playerFrozen: true })
+  assert.ok(mobBefore - mob.hp >= BOMBER.carpet.damage * 2, 'several bombs landed on the mob')
+  assert.equal(hero.hp, heroBefore)
+})
+
+test('Strato Bomber: Bunker Buster ignores tower protection and doubles on structures', () => {
+  const { sim, player } = setup('bomber')
+  const front = sim.addUnit(new Tower(TEAM.ENEMY, 40, 0))
+  const tower = sim.addUnit(new Tower(TEAM.ENEMY, 0, 0, { guardedBy: front }))
+  front.aiTree = tower.aiTree = null
+  const before = tower.hp
+  assert.equal(sim.useSpecial(player, 'slot2', 0), true)
+  const now = run(sim, 0, 500, { playerFrozen: true })
+  assert.equal(tower.hp, before, 'still on its fuse')
+  run(sim, now, BOMBER.buster.fuseMs + 200, { playerFrozen: true })
+  assert.equal(before - tower.hp, BOMBER.buster.damage * BOMBER.buster.structureMult)
+})
+
+test('Strato Bomber: Climb Out lifts the ship out of mob and tower reach', () => {
+  const { sim, player } = setup('bomber')
+  const mob = sim.addUnit(new Mob(TEAM.ENEMY, 5, 0))
+  mob.aiTree = null
+  assert.equal(sim.nearestEnemyInRadius(mob, 40), player)
+  assert.equal(sim.useSpecial(player, 'slot3', 0), true)
+  const now = run(sim, 0, 1500, { playerFrozen: true })
+  assert.equal(sim.nearestEnemyInRadius(mob, 40), null, 'mobs can’t pick it')
+  assert.ok(player.position.y > 25, 'climbed')
+  const foe = enemyHero(sim, 0, 20, -10)
+  assert.equal(sim.nearestEnemyInRadius(foe, 40), player, 'heroes still can')
+  run(sim, now, BOMBER.climb.durationMs, { playerFrozen: true })
+  assert.equal(sim.nearestEnemyInRadius(mob, 40), player, 'back in reach')
+})
+
+test('Strato Bomber: Dive Bomb skips the fuse during a climb', () => {
+  const { sim, player } = setup('bomber')
+  const tower = sim.addUnit(new Tower(TEAM.ENEMY, 0, 0))
+  tower.aiTree = null
+  sim.useSpecial(player, 'slot3', 0)
+  const before = tower.hp
+  sim.useSpecial(player, 'slot2', 0)
+  const fallMs = ((player.position.y - terrainHeightAt(0, 0)) / BOMBER.fallSpeed) * 1000
+  run(sim, 0, fallMs + 150, { playerFrozen: true })
+  assert.ok(before - tower.hp > 0, 'went off on impact')
+})
+
+test('Arc Conductor: Chain Arc jumps between nearby enemies with falloff', () => {
+  const { sim, player } = setup('arc')
+  const a = enemyHero(sim, 0, 10, -20)
+  const b = enemyHero(sim, 6, 10, -20)
+  const c = enemyHero(sim, 12, 10, -20)
+  const far = enemyHero(sim, 40, 10, -20)
+  const hp = a.hp
+  assert.equal(sim.useSpecial(player, 'slot1', 0, { target: a }), true)
+  const d = ARC.chain.damage
+  assert.equal(hp - a.hp, d)
+  assert.ok(Math.abs(hp - b.hp - d * 0.85) < 1e-9)
+  assert.ok(Math.abs(hp - c.hp - d * 0.85 * 0.85) < 1e-9)
+  assert.equal(far.hp, hp, 'out of jump range')
+})
+
+test('Arc Conductor: charge builds in flight; a full Grounding Rod spends it and stuns', () => {
+  const { sim, player } = setup('arc')
+  run(sim, 0, 1000, { playerFrozen: true })
+  assert.ok(player.kit.state.charge > 1, 'flying builds charge')
+  const foe = enemyHero(sim, 0, 10, -40)
+  foe.maxHp = foe.hp = 1000 // survives the full bolt
+  player.kit.state.charge = ARC.maxCharge
+  const before = foe.hp
+  assert.equal(sim.useSpecial(player, 'slot3', 1000, { target: foe }), true)
+  assert.equal(before - foe.hp, ARC.rod.base + ARC.rod.perCharge * ARC.maxCharge)
+  assert.equal(player.kit.state.charge, 0)
+  assert.ok(foe.isStunned(1100))
+  assert.ok(!foe.isStunned(1000 + ARC.rod.stunMs + 1))
+})
+
+test('Arc Conductor: Static Field shocks nearby enemies and feeds charge', () => {
+  const { sim, player } = setup('arc')
+  const foe = enemyHero(sim, 4, 10, 0)
+  const before = foe.hp
+  assert.equal(sim.useSpecial(player, 'slot2', 0), true)
+  run(sim, 0, 1000, { playerFrozen: true })
+  assert.ok(Math.abs(before - foe.hp - ARC.field.dps * 1.5) < 1e-6, 'three pulses (at 0, 0.5 and 1 s)')
+  assert.ok(player.kit.state.charge > ARC.field.chargePerHitPerSecond)
+})
+
+test('a stunned player can’t fire or use specials', () => {
+  const { sim, player } = setup('arc')
+  player.stunnedUntil = 500
+  assert.equal(sim.fireGun(player, 100, aimAhead(player)), false)
+  assert.equal(sim.useSpecial(player, 'slot2', 100), false)
+  assert.equal(sim.useSpecial(player, 'slot2', 600), true)
 })

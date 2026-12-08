@@ -66,3 +66,49 @@ export function fanDirection(dir, yawDeg, pitchDeg = 0) {
   }
   return out.normalize()
 }
+
+// The enemy nearest the crosshair line for abilities that pick a target:
+// Wingman's Dive Strike, Siphon's Drain Beam, Arc Conductor's bolts. An
+// enemy qualifies within `range` of the ship and within `coneDeg` of the
+// line — plus a fixed slack, because the crosshair line passes a few units
+// above the ship and a pure cone would miss anything close. A bot has no
+// aim ray and passes its own `target` instead. null when nothing qualifies.
+const AIM_SLACK = 3
+
+export function aimedEnemy(world, hero, aimRay, target, { range, coneDeg }) {
+  if (!aimRay) return target?.alive && target.team !== hero.team ? target : null
+  const { origin, forward } = aimLine(hero, aimRay)
+  const enemy = otherTeam(hero.team)
+  const tan = Math.tan(THREE.MathUtils.degToRad(coneDeg))
+  let best = null
+  let bestScore = 1
+  const ahead = origin.clone().addScaledVector(forward, range / 2)
+  for (const u of world.candidatesNear(ahead.x, ahead.z, range / 2 + 10)) {
+    if (!u.alive || u.team !== enemy) continue
+    hitCenterOf(u, _a).sub(origin)
+    const along = _a.dot(forward)
+    if (along <= 0 || _a.length() > range + AIM_SLACK) continue
+    const off = Math.sqrt(Math.max(0, _a.lengthSq() - along * along))
+    // 0 = dead on the line, 1 = at the edge of what counts.
+    const score = off / (along * tan + AIM_SLACK + u.hitRadius)
+    if (score < bestScore) {
+      bestScore = score
+      best = u
+    }
+  }
+  return best
+}
+
+// Ground units and structures (not flying heroes) of the enemy team within
+// `radius` of a point on the ground — for bombs, which only hit what's below.
+export function groundEnemiesNear(world, point, radius, team) {
+  return enemiesInCylinder(world, point, radius, team, 12).filter((u) => u.kind !== 'hero')
+}
+
+export function isStructure(unit) {
+  return unit.kind === 'tower' || unit.kind === 'base'
+}
+
+export function planarDistance(a, b) {
+  return Math.hypot(a.x - b.x, a.z - b.z)
+}

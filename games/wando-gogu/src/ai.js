@@ -110,7 +110,8 @@ export function manualAttack(unit, world, now, aimRay, onHit) {
       speed: spec.speed,
       radius: spec.radius,
       maxRange: unit.attackRange,
-      damage: unit.damage,
+      // A kit may boost the gun for a while (Siphon Reactor's Overcharge).
+      damage: unit.damage * (unit.kit?.gunDamageMult?.(now) ?? 1),
       onHit,
       visualOrigin: unit.position.clone().addScaledVector(right, side * WANDO_STREAM_OFFSET),
     })

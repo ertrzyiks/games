@@ -256,6 +256,9 @@ export const SHIP_ARCHETYPES = {
   armor: { name: 'Gunship', speedMult: 0.7, hpMult: 1.45, damageMult: 1.0 }, // slow, bulky
   drone: { name: 'Striker', speedMult: 1.0, hpMult: 1.0, damageMult: 1.5 }, // middle speed, high damage
   wingman: { name: 'Escort', speedMult: 1.1, hpMult: 0.9, damageMult: 0.9 }, // its hornets do much of the work
+  siphon: { name: 'Duelist', speedMult: 1.0, hpMult: 1.15, damageMult: 1.0 }, // spends its own HP, so it gets more of it
+  bomber: { name: 'Bomber', speedMult: 0.85, hpMult: 1.25, damageMult: 0.8 }, // slow and sturdy, weak gun
+  arc: { name: 'Skirmisher', speedMult: 1.25, hpMult: 0.8, damageMult: 0.9 }, // fast, fragile, wants crowds
 }
 
 // Flying into any enemy unit, mob, tower, or base is a real collision,

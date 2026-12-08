@@ -9,6 +9,12 @@
 //   sleek  Interceptor  Lancer                   (lancer.js)
 //   wingman  Escort     Wingman Hornets          (wingman.js)
 //
+// ...and the round-3 picks:
+//
+//   siphon   Duelist     Siphon Reactor           (siphon.js)
+//   bomber   Bomber      Strato Bomber            (bomber.js)
+//   arc      Skirmisher  Arc Conductor            (arc.js)
+//
 // A kit is { id, name, abilities: [3 × ability], ...optional hooks }.
 // An ability is { id, name, icon, color, desc, cooldownMs,
 // blockedByCollisionLockout?, use(ctx) → bool }, where ctx is { hero,
@@ -20,6 +26,7 @@
 //   modifyIncomingDamage(amount, attacker, now) → amount
 //   onGunHit(target, now, world)              one of the hero's bolts landed
 //   onGunFire(aimRay, now, world)             the hero's gun just fired
+//   gunDamageMult(now) → multiplier           on the hero's gun bolts
 //   badges(now) → [text|null × 3]             small HUD readouts per slot
 //   onRespawn(now), dispose()
 import { createStandardKit } from './standard.js'
@@ -27,6 +34,9 @@ import { createBastionKit } from './bastion.js'
 import { createMissileBoatKit } from './missileBoat.js'
 import { createLancerKit } from './lancer.js'
 import { createWingmanKit } from './wingman.js'
+import { createSiphonKit } from './siphon.js'
+import { createBomberKit } from './bomber.js'
+import { createArcKit } from './arc.js'
 
 const FACTORIES = {
   standard: createStandardKit,
@@ -34,6 +44,9 @@ const FACTORIES = {
   drone: createMissileBoatKit,
   sleek: createLancerKit,
   wingman: createWingmanKit,
+  siphon: createSiphonKit,
+  bomber: createBomberKit,
+  arc: createArcKit,
 }
 
 export const KIT_IDS = Object.keys(FACTORIES)

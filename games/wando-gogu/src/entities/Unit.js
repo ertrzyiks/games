@@ -71,6 +71,16 @@ export class Unit {
     // fixed amount of it, and expires on its own rather than being
     // consumed. See config.js's SHIELD_DAMAGE_REDUCTION/SHIELD_DURATION_MS.
     this.damageReductionUntil = 0
+    // Kit crowd control (src/specials/): a stunned unit doesn't act (its
+    // tree is skipped; the player can't fire or use specials) until then.
+    this.stunnedUntil = 0
+    // Set by Strato Bomber's Climb Out: mobs, towers and bases can't pick
+    // this unit as a target (see sim/queries.js).
+    this.outOfReach = false
+  }
+
+  isStunned(now) {
+    return now < this.stunnedUntil
   }
 
   // Copies simulation state onto the mesh. Rotation stays owned by the
@@ -100,12 +110,13 @@ export class Unit {
   // World.js uses this to credit gold only for the player's own kills.
   // `now` is required: always the tick's own timestamp, never the wall
   // clock, so a fast-forwarded headless match behaves like the live game.
-  takeDamage(amount, attacker, now) {
+  // `ignoreGuard` skips a guarded tower's damage reduction (Bunker Buster).
+  takeDamage(amount, attacker, now, { ignoreGuard = false } = {}) {
     if (!this.alive || this.invulnerable) return
     this.lastDamagedBy = attacker
     if (this.defense > 0) amount *= 1 - this.defense
     if (now < this.damageReductionUntil) amount *= 1 - SHIELD_DAMAGE_REDUCTION
-    if (this.guardedBy?.alive) amount *= 1 - TOWER_PROTECTED_DAMAGE_REDUCTION
+    if (this.guardedBy?.alive && !ignoreGuard) amount *= 1 - TOWER_PROTECTED_DAMAGE_REDUCTION
     // A hero's special kit may reduce or bank incoming damage (Hero
     // defines this; other units don't).
     if (this.modifyIncomingDamage) amount = this.modifyIncomingDamage(amount, attacker, now)

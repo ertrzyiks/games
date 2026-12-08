@@ -1,0 +1,197 @@
+// Siege kit — Strato Bomber (design round 3, r3-17): everything below you
+// is a target. Bombs fall straight down and only hit the ground — mobs,
+// towers, bases — never a flying hero.
+//
+//   1 Carpet Bombs   2.5 s of bombs dropped under you, 30 each in 5 u
+//   2 Bunker Buster  one heavy bomb: lands, 1 s fuse, 250 in 8 u, ×2 vs
+//                    structures, ignores a guarded tower's protection
+//   3 Climb Out      5 s at top altitude where mobs and towers can't pick
+//                    you; your bombs deal +25%
+//
+// Combos: High Altitude Carpet (carpet during a climb drops two rows),
+// Dive Bomb (a buster dropped during a climb skips the fuse) and Softened
+// Up (a structure hit by 3+ carpet bombs takes +50% from the buster).
+import * as THREE from 'three'
+import { groundEnemiesNear, isStructure } from './common.js'
+import { apDamage, apRadius, apDuration } from './power.js'
+import { ALTITUDE_MAX } from '../config.js'
+import { terrainHeightAt } from '../terrain.js'
+
+export const BOMBER = {
+  carpet: { cooldownMs: 8000, durationMs: 2500, bombs: 14, damage: 30, radius: 5, wideOffset: 3.5 },
+  buster: { cooldownMs: 16000, damage: 250, radius: 8, structureMult: 2, fuseMs: 1000 },
+  climb: { cooldownMs: 12000, durationMs: 5000, rate: 18, bombMult: 1.25 },
+  fallSpeed: 30,
+  softenedUp: { hits: 3, windowMs: 8000, mult: 1.5 },
+}
+
+const _side = new THREE.Vector3()
+
+export function createBomberKit(hero) {
+  const state = {
+    carpet: null, // { until, nextAt, interval }
+    climb: null, // { until }
+    bombs: [], // { kind: 'bomb', position, heavy, damage, radius, landedAt, fuseMs, done }
+    softened: new Map(), // structure -> { count, at }
+  }
+
+  function climbing(now) {
+    return !!state.climb && now < state.climb.until
+  }
+
+  function bombMult(now) {
+    return apDamage(hero) * (climbing(now) ? BOMBER.climb.bombMult : 1)
+  }
+
+  function drop(world, position, bomb) {
+    const b = { kind: 'bomb', position: position.clone(), landedAt: null, done: false, ...bomb }
+    b.position.y -= 1
+    state.bombs.push(b)
+    world.effects.trackVisual?.(b)
+  }
+
+  function endClimb() {
+    state.climb = null
+    hero.outOfReach = false
+  }
+
+  function explode(world, b, now) {
+    for (const u of groundEnemiesNear(world, b.position, b.radius, hero.team)) {
+      if (b.heavy) {
+        let damage = b.damage * (isStructure(u) ? BOMBER.buster.structureMult : 1)
+        const soft = state.softened.get(u)
+        if (soft && soft.count >= BOMBER.softenedUp.hits && now - soft.at <= BOMBER.softenedUp.windowMs) {
+          damage *= BOMBER.softenedUp.mult
+        }
+        u.takeDamage(damage, hero, now, { ignoreGuard: true })
+      } else {
+        u.takeDamage(b.damage, hero, now)
+        if (isStructure(u)) {
+          const soft = state.softened.get(u)
+          const fresh = soft && now - soft.at <= BOMBER.softenedUp.windowMs
+          state.softened.set(u, { count: fresh ? soft.count + 1 : 1, at: now })
+        }
+      }
+    }
+    world.effects.spawnBlast?.(b.position, b.radius, b.heavy ? 0xffd24a : 0xff8a3c)
+    b.done = true
+  }
+
+  const carpet = {
+    id: 'carpet-bombs',
+    name: 'Carpet Bombs',
+    icon: '💣',
+    color: '#ff8a3c',
+    desc: 'For 2.5 s, drop a bomb under you every few metres: 30 damage in 5 u to mobs and structures. Never hits flying heroes.',
+    cooldownMs: BOMBER.carpet.cooldownMs,
+    use({ now }) {
+      const c = BOMBER.carpet
+      const durationMs = c.durationMs * apDuration(hero)
+      state.carpet = { until: now + durationMs, nextAt: now, interval: c.durationMs / c.bombs }
+      return true
+    },
+  }
+
+  const buster = {
+    id: 'bunker-buster',
+    name: 'Bunker Buster',
+    icon: '🏚',
+    color: '#ffd24a',
+    desc: 'Drop a heavy bomb: after it lands, a 1 s fuse, then 250 in 8 u — double against towers and bases, ignoring tower protection.',
+    cooldownMs: BOMBER.buster.cooldownMs,
+    use({ world, now }) {
+      const b = BOMBER.buster
+      drop(world, hero.position, {
+        heavy: true,
+        damage: b.damage * bombMult(now),
+        radius: b.radius * apRadius(hero),
+        // Dive Bomb: dropped from a climb, it goes off on impact.
+        fuseMs: climbing(now) ? 0 : b.fuseMs,
+      })
+      return true
+    },
+  }
+
+  const climb = {
+    id: 'climb-out',
+    name: 'Climb Out',
+    icon: '🛫',
+    color: '#7cc8ff',
+    desc: 'Climb to top altitude for 5 s: mobs and towers can’t target you and your bombs deal +25%.',
+    cooldownMs: BOMBER.climb.cooldownMs,
+    use({ now }) {
+      state.climb = { until: now + BOMBER.climb.durationMs * apDuration(hero) }
+      hero.outOfReach = true
+      return true
+    },
+  }
+
+  return {
+    id: 'bomber',
+    name: 'Strato Bomber',
+    abilities: [carpet, buster, climb],
+    state,
+
+    update(world, dt, now) {
+      if (state.climb) {
+        if (now >= state.climb.until || !hero.alive) endClimb()
+        else hero.position.y = Math.min(ALTITUDE_MAX, hero.position.y + BOMBER.climb.rate * dt)
+      }
+
+      const c = state.carpet
+      if (c) {
+        if (!hero.alive || now >= c.until) {
+          state.carpet = null
+        } else {
+          while (now >= c.nextAt) {
+            c.nextAt += c.interval
+            const bomb = { heavy: false, damage: BOMBER.carpet.damage * bombMult(now), radius: BOMBER.carpet.radius * apRadius(hero), fuseMs: 0 }
+            if (climbing(now)) {
+              // High Altitude Carpet: two rows, one under each wing.
+              const fwd = hero.getForwardVector()
+              _side.set(-fwd.z, 0, fwd.x).normalize().multiplyScalar(BOMBER.carpet.wideOffset)
+              drop(world, hero.position.clone().add(_side), bomb)
+              drop(world, hero.position.clone().sub(_side), { ...bomb })
+            } else {
+              drop(world, hero.position, bomb)
+            }
+          }
+        }
+      }
+
+      for (let i = state.bombs.length - 1; i >= 0; i--) {
+        const b = state.bombs[i]
+        if (b.landedAt === null) {
+          const ground = terrainHeightAt(b.position.x, b.position.z)
+          b.position.y -= BOMBER.fallSpeed * dt
+          if (b.position.y <= ground) {
+            b.position.y = ground
+            b.landedAt = now
+          }
+        }
+        if (b.landedAt !== null && now - b.landedAt >= b.fuseMs) {
+          explode(world, b, now)
+          state.bombs.splice(i, 1)
+        }
+      }
+    },
+
+    badges(now) {
+      return [
+        state.carpet ? `${Math.ceil((state.carpet.until - now) / 1000)}s` : null,
+        null,
+        climbing(now) ? `${Math.ceil((state.climb.until - now) / 1000)}s` : null,
+      ]
+    },
+
+    onRespawn() {
+      endClimb()
+    },
+
+    dispose() {
+      endClimb()
+      for (const b of state.bombs) b.done = true
+      state.bombs.length = 0
+    },
+  }
+}

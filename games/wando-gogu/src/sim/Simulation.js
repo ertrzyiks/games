@@ -328,7 +328,7 @@ export class Simulation {
   // The hero's gun. `aimRay` is the player's crosshair line; `onHit`
   // fires when a bolt lands. Locked out briefly after a collision bounce.
   fireGun(hero, now, aimRay, onHit) {
-    if (!hero.alive || now < hero.actionLockedUntil) return false
+    if (!hero.alive || now < hero.actionLockedUntil || hero.isStunned(now)) return false
     // The kit hears about every landed bolt (Missile Boat paints locks).
     const kitHit = hero.kit.onGunHit
       ? (target, point, at) => {
@@ -375,7 +375,7 @@ export class Simulation {
   // range), which costs no cooldown.
   useSpecial(hero, id, now, { aimRay, target, baseCooldownMs } = {}) {
     const slot = this.specialSlot(hero, id)
-    if (!slot || !hero.alive || !hero.loadout.isUnlocked(slot)) return false
+    if (!slot || !hero.alive || hero.isStunned(now) || !hero.loadout.isUnlocked(slot)) return false
     if (!this.specialReady(hero, slot, now, baseCooldownMs)) return false
     const index = SPECIAL_SLOTS.indexOf(slot)
     const ability = hero.kit.abilities[index]
@@ -454,7 +454,7 @@ export class Simulation {
         continue
       }
       if (hero.isPlayer) this.stepPlayer(hero, now, dt, options)
-      else runTree(hero.aiTree, hero, this, now, dt, this.traceFor(hero))
+      else if (!hero.isStunned(now)) runTree(hero.aiTree, hero, this, now, dt, this.traceFor(hero))
       this.effects.setShieldActive(hero, now < hero.damageReductionUntil)
       this.effects.setBoosting(hero, now < hero.turboUntil || hero.isDashing(now))
     }
@@ -465,7 +465,7 @@ export class Simulation {
     for (const mob of this.mobs) {
       mob._tickStartX = mob.position.x
       mob._tickStartZ = mob.position.z
-      runTree(mob.aiTree, mob, this, now, dt, this.traceFor(mob))
+      if (!mob.isStunned(now)) runTree(mob.aiTree, mob, this, now, dt, this.traceFor(mob))
       mob.followTerrain()
     }
     this._mobGrid.rebuild(this.mobs)
@@ -474,10 +474,11 @@ export class Simulation {
     this._faceMobMovement()
 
     for (const tower of this.towers) {
+      if (tower.isStunned(now)) continue
       runTree(tower.aiTree, tower, this, now, dt, this.traceFor(tower))
     }
     for (const stronghold of Object.values(this.strongholds)) {
-      attackOnlyStep(stronghold, this, now)
+      if (!stronghold.isStunned(now)) attackOnlyStep(stronghold, this, now)
     }
 
     // After every unit has moved and fired, so velocities and swept
