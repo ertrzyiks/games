@@ -18,7 +18,7 @@ import {
   otherTeam,
 } from './config.js'
 import { apDamage, apRadius, apDuration } from './specials/power.js'
-import { unitAttack, botAimDirection, muzzleOf } from './projectiles.js'
+import { unitAttack, botAimDirection, muzzleOf, leadPoint } from './projectiles.js'
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0)
 
@@ -101,12 +101,18 @@ export function manualAttack(unit, world, now, aimRay, onHit) {
   const right = new THREE.Vector3().crossVectors(forward, WORLD_UP).normalize()
   const convergePoint = origin.clone().addScaledVector(forward, WANDO_GUN_CONVERGENCE)
   const spec = PROJECTILE.player
+  // Locked on (game/lockOn.js sets unit.lockTarget): each stream is aimed
+  // straight at the target's lead point — the marker on screen — instead
+  // of along the crosshair, so the steering's lag doesn't cost the shot.
+  const locked = unit.lockTarget?.alive ? unit.lockTarget : null
   for (const side of [-1, 1]) {
     const streamOrigin = origin.clone().addScaledVector(right, side * WANDO_STREAM_OFFSET)
+    const aimPoint = locked ? leadPoint(streamOrigin, locked, spec.speed) : convergePoint
     world.projectiles.fire({
       owner: unit,
       origin: streamOrigin,
-      direction: convergePoint.clone().sub(streamOrigin).normalize(),
+      direction: aimPoint.clone().sub(streamOrigin).normalize(),
+      aimedAt: locked ?? undefined,
       speed: spec.speed,
       radius: spec.radius,
       maxRange: unit.attackRange,
@@ -148,6 +154,9 @@ export function fireRocket(unit, world, now, aimRay, target = null) {
     const line = playerFireLine(unit, aimRay)
     origin = line.origin
     direction = line.forward
+    // Locked on: the rocket goes for the lead point too (see manualAttack).
+    const locked = unit.lockTarget?.alive ? unit.lockTarget : null
+    if (locked) direction = leadPoint(origin, locked, ROCKET_SPEED).sub(origin).normalize()
     maxRange = unit.attackRange
   }
   world.projectiles.fire({

@@ -121,3 +121,38 @@ test('the lock drops once the target is too far off the nose to follow', () => {
   lockOn.update({ x: 0, y: 0 }, 16)
   assert.equal(lockOn.target, null)
 })
+
+// A crossing enemy hero 40 m out, the ship's nose ~5° off it: fire the gun
+// for two seconds and count the bolts that land.
+function strafeShots(lock) {
+  const { sim, player } = setup()
+  player.attackRange = 80
+  const enemy = new Hero(HERO_ROLES.VANGUARD, TEAM.ENEMY, -3, -40)
+  enemy.position.y = 13
+  enemy.maxHp = enemy.hp = 1e9
+  sim.addUnit(enemy)
+  const camera = chaseCamera(player)
+  const aimRay = new THREE.Ray()
+  camera.getWorldPosition(aimRay.origin)
+  camera.getWorldDirection(aimRay.direction)
+  let now = 0
+  let hits = 0
+  let fired = 0
+  for (let i = 0; i < 160; i++) {
+    now += DT * 1000
+    enemy.position.set(-3 + 8 * (now / 1000), 13, -40) // 8 m/s sideways
+    sim.update(DT, now, { playerFrozen: true })
+    enemy.position.set(-3 + 8 * (now / 1000), 13, -40)
+    player.lockTarget = lock ? enemy : null
+    if (i >= 20 && i < 140 && sim.fireGun(player, now, aimRay, (t) => t === enemy && hits++)) fired += 2
+  }
+  return { hits, fired }
+}
+
+test('locked bolts go for the lead point, so nearly all of them hit', () => {
+  const locked = strafeShots(true)
+  const free = strafeShots(false)
+  assert.ok(locked.fired >= 6)
+  assert.ok(locked.hits >= locked.fired * 0.9, `locked: ${locked.hits}/${locked.fired}`)
+  assert.ok(free.hits < locked.hits, `unlocked control: ${free.hits}/${free.fired}`)
+})

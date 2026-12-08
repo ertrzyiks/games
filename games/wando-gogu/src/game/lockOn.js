@@ -1,10 +1,12 @@
 // Player lock-on against enemy heroes. Sits between the steering input and
 // the ship: while locked, it steers the ship itself so the crosshair stays
 // on the target's lead point (where a bolt fired now would meet it), which
-// is what makes the gun actually connect. Only the ship's heading is
-// assisted — the bolts still fly straight along the crosshair line and only
-// hit what they reach (projectiles.js), so a target that out-turns the ship
-// still gets away, and that's also what drops the lock.
+// keeps the target in front. While locked, the gun (and rocket) also fire
+// straight at that lead point rather than along the crosshair (ai.js reads
+// hero.lockTarget), so steering lag doesn't cost shots: bolts still fly
+// straight and only hit what they reach (projectiles.js), so only a target
+// that changes course mid-flight dodges them. A target that out-turns the
+// ship still gets away, and that's what drops the lock.
 //
 // Knobs live in config.js's LOCK_ON.
 import * as THREE from 'three'
@@ -45,6 +47,7 @@ export function createLockOn({ world, hero, camera }) {
   function release(now, byPlayer) {
     if (byPlayer && target) suppressedUntil.set(target, now + LOCK_ON.relockMs)
     target = null
+    hero.lockTarget = null
     breakingSince = null
   }
 
@@ -61,6 +64,7 @@ export function createLockOn({ world, hero, camera }) {
       }
     }
     target = best
+    hero.lockTarget = best // ai.js's manualAttack/fireRocket aim at its lead point
   }
 
   return {

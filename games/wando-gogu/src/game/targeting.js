@@ -102,7 +102,7 @@ export function computeLeadIndicator(world, wando, camera, locked = null) {
       ty: (-_leadProjA.y * 0.5 + 0.5) * h,
       lx,
       ly,
-      onTarget: along > 0 && lateral <= effectiveHitRadius(unit) + PROJECTILE.player.radius,
+      onTarget: unit === locked || (along > 0 && lateral <= effectiveHitRadius(unit) + PROJECTILE.player.radius),
       locked: unit === locked,
     }
   }
