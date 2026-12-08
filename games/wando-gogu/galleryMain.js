@@ -8,6 +8,7 @@ import * as drone from './src/models/drone.js'
 import * as wedge from './src/models/wedge.js'
 import * as spidr from './src/models/spidr.js'
 import * as brute from './src/models/brute.js'
+import { NEW_SHIPS } from './src/models/ships/index.js'
 
 // Dev-only preview page for unit model families (see src/models/). Not
 // part of the game build — like editor.html, it's only served by the dev
@@ -20,6 +21,18 @@ import * as brute from './src/models/brute.js'
 // here (that's a per-match player choice, not an assignment).
 const FAMILIES = [armor, sleek, drone, wedge, spidr, brute]
 let modelAssignments = {}
+
+// Hero ship models (src/models/ships/) — fighter-only, not wired into the
+// ship picker yet. Shown in their own row below the family rows (plain
+// gallery.html only, not the editor's embed), with any escort drone a ship
+// exports (wingman's `hornet`) right after it, in the same row so its size
+// relative to the ships is true.
+const HERO_MODELS = NEW_SHIPS.flatMap((s) => [
+  { key: s.id, name: s.name, tag: s.archetype, blurb: s.shipBlurb, build: s.fighter },
+  ...(s.hornet
+    ? [{ key: `${s.id}-hornet`, name: `${s.name} — Hornet`, tag: 'escort drone', blurb: 'Escort drone that flies in formation beside the carrier.', build: s.hornet }]
+    : []),
+])
 
 const ALL_UNIT_TYPES = [
   { key: 'mob', label: 'Mob', note: 'lane unit, waves of 10' },
@@ -112,6 +125,31 @@ for (const type of UNIT_TYPES) {
   rowsEl.appendChild(section)
 }
 
+if (!isEmbed) {
+  const section = document.createElement('section')
+  section.dataset.type = 'heroes'
+  const h2 = document.createElement('h2')
+  h2.textContent = 'Hero ships '
+  const small = document.createElement('small')
+  small.textContent = '— new fighter models, not in the ship picker yet'
+  h2.appendChild(small)
+  section.appendChild(h2)
+  const row = document.createElement('div')
+  row.className = 'row'
+  for (const h of HERO_MODELS) {
+    const card = document.createElement('div')
+    card.className = 'card'
+    card.dataset.hero = h.key
+    card.innerHTML = '<div class="title"><span></span><span class="tag"></span></div><div class="view"></div><div class="meta"></div><div class="blurb"></div>'
+    card.querySelector('.title span').textContent = h.name
+    card.querySelector('.tag').textContent = h.tag.toUpperCase()
+    card.querySelector('.blurb').textContent = h.blurb
+    row.appendChild(card)
+  }
+  section.appendChild(row)
+  rowsEl.appendChild(section)
+}
+
 // Updates every card's "IN GAME"/"SHIP CHOICE"/"PROTOTYPE" tag and "Use
 // this" button purely from `modelAssignments` — a cheap DOM-only pass, no
 // need to touch the WebGL models (see buildModels) just because which one
@@ -177,18 +215,33 @@ function buildModels() {
     const rowCards = []
     for (const f of FAMILIES) {
       const card = document.querySelector(`.card[data-family="${f.id}"][data-type="${type.key}"]`)
-      const model = f[type.key](state.team)
-      scene.add(model)
-      model.updateMatrixWorld(true)
-      const sphere = new THREE.Box3().setFromObject(model).getBoundingSphere(new THREE.Sphere())
-      card.querySelector('.meta').textContent = `${triangleCount(model).toLocaleString()} triangles`
-      rowCards.push({ view: card.querySelector('.view'), model, center: sphere.center, radius: sphere.radius })
+      rowCards.push(placeModel(f[type.key](state.team), card))
     }
-    // One camera distance per row (the biggest model's), so sizes compare.
-    const rowRadius = Math.max(...rowCards.map((c) => c.radius))
-    for (const c of rowCards) c.rowRadius = rowRadius
-    cards.push(...rowCards)
+    addRow(rowCards)
   }
+  if (!isEmbed) {
+    addRow(
+      HERO_MODELS.map((h) => {
+        const card = document.querySelector(`.card[data-hero="${h.key}"]`)
+        return placeModel(h.build(state.team), card)
+      }),
+    )
+  }
+}
+
+function placeModel(model, card) {
+  scene.add(model)
+  model.updateMatrixWorld(true)
+  const sphere = new THREE.Box3().setFromObject(model).getBoundingSphere(new THREE.Sphere())
+  card.querySelector('.meta').textContent = `${triangleCount(model).toLocaleString()} triangles`
+  return { view: card.querySelector('.view'), model, center: sphere.center, radius: sphere.radius }
+}
+
+// One camera distance per row (the biggest model's), so sizes compare.
+function addRow(rowCards) {
+  const rowRadius = Math.max(...rowCards.map((c) => c.radius))
+  for (const c of rowCards) c.rowRadius = rowRadius
+  cards.push(...rowCards)
 }
 
 // --- controls -----------------------------------------------------------------
