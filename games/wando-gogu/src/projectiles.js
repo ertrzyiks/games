@@ -57,8 +57,10 @@ export function createProjectileSystem(world) {
   const bump = (map, key) => (map[key] = (map[key] ?? 0) + 1)
 
   // `spec`: { owner, origin, direction (unit vector), speed, radius,
-  // maxRange, damage, kind ('bolt' | 'rocket'), onHit(target, point, now),
-  // onImpact(point, targetOrNull, now) (hit OR expiry), visualOrigin }.
+  // maxRange, damage, kind ('bolt' | 'rocket' | 'missile' | 'bomblet' |
+  // 'pellet' — only changes how effects.js draws it), onHit(target, point,
+  // now), onImpact(point, targetOrNull, now) (hit OR expiry), visualOrigin,
+  // homing: { target, turnRate (rad/s) } — steers toward a living target }.
   function fire(spec) {
     const p = {
       owner: spec.owner,
@@ -73,6 +75,7 @@ export function createProjectileSystem(world) {
       done: false,
       onHit: spec.onHit,
       onImpact: spec.onImpact,
+      homing: spec.homing ?? null,
       // Where the bolt is *drawn* from at launch (e.g. the player's wingtip
       // vs. the camera-aligned line it actually flies along) — effects.js
       // eases this offset away over the first moments of flight.
@@ -120,6 +123,27 @@ export function createProjectileSystem(world) {
     p.onImpact?.(point, target, p.now)
   }
 
+  // Turns a homing projectile's velocity toward its target's hit center,
+  // by at most turnRate·dt — so a hard-turning target can still shake it.
+  function steerHoming(p, dt) {
+    const target = p.homing.target
+    if (!target?.alive) return
+    hitCenterOf(target, _center)
+    _toC.subVectors(_center, p.position)
+    if (_toC.lengthSq() < 1e-9) return
+    const speed = p.velocity.length()
+    _toC.normalize()
+    _step.copy(p.velocity).normalize()
+    const angle = _step.angleTo(_toC)
+    const maxTurn = p.homing.turnRate * dt
+    if (angle <= maxTurn) {
+      p.velocity.copy(_toC).multiplyScalar(speed)
+    } else {
+      _step.lerp(_toC, maxTurn / angle).normalize()
+      p.velocity.copy(_step).multiplyScalar(speed)
+    }
+  }
+
   function update(dt, now) {
     sampleVelocities(dt)
     if (!active.length) return
@@ -127,6 +151,7 @@ export function createProjectileSystem(world) {
       const p = active[i]
       p.now = now
       p.age += dt
+      if (p.homing) steerHoming(p, dt)
       const travel = Math.min(p.velocity.length() * dt, p.remaining)
       _seg.copy(p.velocity).setLength(travel)
       const segLenSq = _seg.lengthSq()
@@ -257,16 +282,24 @@ export function fireBotShot(unit, target, world, now, { damage = unit.damage, sp
   const spec = PROJECTILE[unit.kind] ?? PROJECTILE.hero
   const speed = spec.speed * speedMult
   const from = muzzleOf(unit)
+  // A target dropping decoy flares (Missile Boat's Flare Break) pulls the
+  // shot onto the flares instead of itself.
+  const decoy = target.decoy && now < target.decoy.until ? decoyTarget(target.decoy.point) : null
   return world.projectiles.fire({
     owner: unit,
     origin: from,
-    direction: botAimDirection(unit, from, target, speed),
+    direction: botAimDirection(unit, from, decoy ?? target, speed),
     speed,
     radius: spec.radius,
     maxRange: unit.attackRange * PROJECTILE_RANGE_MULT,
     damage,
     aimedAt: target,
   })
+}
+
+const _still = new THREE.Vector3()
+function decoyTarget(point) {
+  return { position: point, hitCenterY: 0, aimVelocity: _still }
 }
 
 // Melee units (attackRange ≤ MELEE_RANGE) still resolve instantly — there's

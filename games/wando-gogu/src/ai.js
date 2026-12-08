@@ -2,16 +2,13 @@ import { random } from './rng.js'
 import * as THREE from 'three'
 import {
   PROJECTILE,
-  ROCKET_COOLDOWN_MS,
   ROCKET_DAMAGE,
   ROCKET_RADIUS,
   ROCKET_SPEED,
   ROCKET_PROXIMITY,
   WANDO_GUN_CONVERGENCE,
   TURBO_DURATION_MS,
-  TURBO_COOLDOWN_MS,
   SHIELD_DURATION_MS,
-  SHIELD_COOLDOWN_MS,
   WANDO_STREAM_OFFSET,
   WANDO_COLLISION_RADIUS,
   COLLISION_BOUNCE_KNOCKBACK,
@@ -20,6 +17,7 @@ import {
   PITCH_LIMIT,
   otherTeam,
 } from './config.js'
+import { apDamage, apRadius, apDuration } from './specials/power.js'
 import { unitAttack, botAimDirection, muzzleOf } from './projectiles.js'
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0)
@@ -39,7 +37,8 @@ export function aiStep(unit, world, now, dt) {
   // past it would keep restarting the smooth turn (see bounceOffCollision)
   // from scratch, effectively re-freezing it at the same small angle
   // forever instead of ever finishing the correction.
-  const collided = world.nearestEnemyInRadius(unit, WANDO_COLLISION_RADIUS)
+  // A dash (e.g. Lancer's lance pass) flies straight through enemies.
+  const collided = unit.isDashing?.(now) ? null : world.nearestEnemyInRadius(unit, WANDO_COLLISION_RADIUS)
   if (collided && now >= unit.actionLockedUntil) {
     bounceOffCollision(unit, collided, now)
   }
@@ -119,6 +118,10 @@ export function manualAttack(unit, world, now, aimRay, onHit) {
   return true
 }
 
+// The player's fire line (see playerFireLine), for kit abilities that
+// shoot along the crosshair.
+export { playerFireLine }
+
 // Wando's rocket — a special action, distinct from manual fire and Guard
 // Up — and also the bots' Fire Rocket block. One bigger, slower projectile
 // (ROCKET_SPEED) with a proximity fuse (ROCKET_PROXIMITY): it detonates
@@ -127,9 +130,10 @@ export function manualAttack(unit, world, now, aimRay, onHit) {
 // the crosshair line (`aimRay`, like the gun); a bot passes `target` and
 // aims it with the same imperfect lead as its gun (projectiles.js's
 // botAimDirection) — and won't waste the cooldown on a target beyond the
-// rocket's reach. Returns true if it actually fired.
-export function fireRocket(unit, world, now, aimRay, cooldownMs = ROCKET_COOLDOWN_MS, target = null) {
-  if (!unit.alive || now - unit.lastRocketAt < cooldownMs) return false
+// rocket's reach. Returns true if it actually fired. Cooldowns are the
+// caller's (Simulation.useSpecial).
+export function fireRocket(unit, world, now, aimRay, target = null) {
+  if (!unit.alive) return false
   const enemyTeam = otherTeam(unit.team)
   let origin
   let direction
@@ -145,7 +149,6 @@ export function fireRocket(unit, world, now, aimRay, cooldownMs = ROCKET_COOLDOW
     direction = line.forward
     maxRange = unit.attackRange
   }
-  unit.lastRocketAt = now
   world.projectiles.fire({
     owner: unit,
     kind: 'rocket',
@@ -158,29 +161,28 @@ export function fireRocket(unit, world, now, aimRay, cooldownMs = ROCKET_COOLDOW
     visualOrigin: aimRay ? unit.position.clone() : undefined,
     onImpact: (point, _hit, impactAt) => {
       world.effects?.spawnExplosion?.(point)
-      world.unitsInRadius(point, ROCKET_RADIUS, enemyTeam).forEach((u) => u.takeDamage(ROCKET_DAMAGE, unit, impactAt))
+      const damage = ROCKET_DAMAGE * apDamage(unit)
+      world.unitsInRadius(point, ROCKET_RADIUS * apRadius(unit), enemyTeam).forEach((u) => u.takeDamage(damage, unit, impactAt))
     },
   })
   return true
 }
 
 // Wando's other special action: a temporary speed boost. Returns true if it
-// actually activated (false if on cooldown).
-export function activateTurbo(unit, now, cooldownMs = TURBO_COOLDOWN_MS) {
-  if (!unit.alive || now - unit.lastTurboAt < cooldownMs) return false
-  unit.lastTurboAt = now
-  unit.turboUntil = now + TURBO_DURATION_MS
+// actually activated.
+export function activateTurbo(unit, now) {
+  if (!unit.alive) return false
+  unit.turboUntil = now + TURBO_DURATION_MS * apDuration(unit)
   return true
 }
 
 // Wando's third special action: a temporary damage-reduction shield (see
 // Unit.takeDamage/config.js's SHIELD_DAMAGE_REDUCTION) — distinct from the
 // Guard Up role ability's flat HP-absorption pool. Returns true if it
-// actually activated (false if on cooldown).
-export function activateShield(unit, now, cooldownMs = SHIELD_COOLDOWN_MS) {
-  if (!unit.alive || now - unit.lastShieldAt < cooldownMs) return false
-  unit.lastShieldAt = now
-  unit.damageReductionUntil = now + SHIELD_DURATION_MS
+// actually activated.
+export function activateShield(unit, now) {
+  if (!unit.alive) return false
+  unit.damageReductionUntil = now + SHIELD_DURATION_MS * apDuration(unit)
   return true
 }
 

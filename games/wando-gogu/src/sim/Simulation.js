@@ -23,9 +23,9 @@
 //
 // Commands (the player's controller in main.js calls these; they enforce
 // the rules, so the UI never has to): fireGun, useSpecial,
-// useRoleAbility, buyModule, spendAbilityPoint. Queries for the HUD:
+// useRoleAbility, buyModule, sellModule, spendAbilityPoint. Queries for the HUD:
 // specialCooldownMs, canShop.
-import { aiStep, attackOnlyStep, manualAttack, fireRocket, activateTurbo, activateShield } from '../ai.js'
+import { aiStep, attackOnlyStep, manualAttack } from '../ai.js'
 import { runTree } from '../aiTrees/interpreter.js'
 import { createProjectileSystem } from '../projectiles.js'
 import { Mob, randomLaneX } from '../entities/Mob.js'
@@ -55,19 +55,16 @@ import {
   GOLD_FOR_TOWER_KILL,
   GOLD_FOR_ACE_KILL,
   GOLD_FOR_HERO_KILL,
-  ROCKET_COOLDOWN_MS,
-  TURBO_COOLDOWN_MS,
-  SHIELD_COOLDOWN_MS,
   ABILITY_TIER_COOLDOWN_MULT,
+  SPECIAL_SLOTS,
   MODULE_CATALOG,
   SHOP_RADIUS,
+  BASE_REPAIR_PER_SEC,
   randomHeroSpawn,
   otherTeam,
 } from '../config.js'
 
 export const TEAMS = [TEAM.ALLY, TEAM.ENEMY]
-
-const SPECIAL_BASE_COOLDOWN_MS = { rocket: ROCKET_COOLDOWN_MS, turbo: TURBO_COOLDOWN_MS, shield: SHIELD_COOLDOWN_MS }
 
 // Every attack/ability routes purely cosmetic callbacks through
 // `sim.effects`. Headless runs use this no-op version.
@@ -76,6 +73,8 @@ export function createNullEffects() {
     triggerAttackEffect() {},
     trackProjectile() {},
     spawnExplosion() {},
+    spawnBlast() {},
+    trackVisual() {},
     setShieldActive() {},
     setBoosting() {},
     startAimLine() {},
@@ -330,30 +329,64 @@ export class Simulation {
   // fires when a bolt lands. Locked out briefly after a collision bounce.
   fireGun(hero, now, aimRay, onHit) {
     if (!hero.alive || now < hero.actionLockedUntil) return false
-    return manualAttack(hero, this, now, aimRay, onHit)
+    // The kit hears about every landed bolt (Missile Boat paints locks).
+    const kitHit = hero.kit.onGunHit
+      ? (target, point, at) => {
+          hero.kit.onGunHit(target, at, this)
+          onHit?.(target, point, at)
+        }
+      : onHit
+    return manualAttack(hero, this, now, aimRay, kitHit)
   }
 
-  // Cooldown of a special ability ('rocket' | 'turbo' | 'shield') for
-  // this hero: `baseMs` (config by default; an AI tree may pass its own),
-  // cut by the Cooldown Coil module and by the ability's tier.
-  specialCooldownMs(hero, id, baseMs = SPECIAL_BASE_COOLDOWN_MS[id]) {
-    const tier = hero.loadout.abilityTiers[id] ?? 0
-    return baseMs * (1 - (hero.cooldownReduction || 0)) * ABILITY_TIER_COOLDOWN_MULT[tier]
+  // Which slot ('slot1'..'slot3') `id` names for this hero: a slot id
+  // itself, or an ability id from its kit (e.g. a bot tree's 'rocket').
+  // null if its kit has no such ability.
+  specialSlot(hero, id) {
+    if (SPECIAL_SLOTS.includes(id)) return id
+    const index = hero.kit.abilities.findIndex((a) => a.id === id)
+    return index === -1 ? null : SPECIAL_SLOTS[index]
   }
 
-  // Rocket, turbo or shield, if this hero has it unlocked and it's off
-  // cooldown. The player aims rockets with `aimRay`; a bot passes
-  // `target` (and optionally its tree's own base cooldown).
+  // Cooldown of a special (slot or ability id) for this hero: `baseMs`
+  // (the kit ability's own by default; an AI tree may pass its own), cut
+  // by the Cooldown Coil module and by the slot's tier.
+  specialCooldownMs(hero, id, baseMs) {
+    const slot = this.specialSlot(hero, id)
+    if (!slot) return Infinity
+    const tier = hero.loadout.abilityTiers[slot] ?? 0
+    const base = baseMs ?? hero.kit.abilities[SPECIAL_SLOTS.indexOf(slot)].cooldownMs
+    return base * (1 - (hero.cooldownReduction || 0)) * ABILITY_TIER_COOLDOWN_MULT[tier]
+  }
+
+  // Whether that special is off cooldown (ignores unlocks).
+  specialReady(hero, id, now, baseMs) {
+    const slot = this.specialSlot(hero, id)
+    return !!slot && now - hero.lastSpecialAt[slot] >= this.specialCooldownMs(hero, slot, baseMs)
+  }
+
+  // Uses a special (slot or ability id) if this hero has it unlocked and
+  // it's off cooldown. The player aims with `aimRay` (the crosshair line);
+  // a bot passes `target` (and optionally its tree's own base cooldown).
+  // The ability itself may still decline (e.g. a bot's rocket out of
+  // range), which costs no cooldown.
   useSpecial(hero, id, now, { aimRay, target, baseCooldownMs } = {}) {
-    if (!hero.alive || !hero.loadout.isUnlocked(id)) return false
-    const cooldownMs = this.specialCooldownMs(hero, id, baseCooldownMs)
-    if (id === 'rocket') {
-      if (now < hero.actionLockedUntil) return false
-      return fireRocket(hero, this, now, aimRay, cooldownMs, target)
-    }
-    if (id === 'turbo') return activateTurbo(hero, now, cooldownMs)
-    if (id === 'shield') return activateShield(hero, now, cooldownMs)
-    return false
+    const slot = this.specialSlot(hero, id)
+    if (!slot || !hero.alive || !hero.loadout.isUnlocked(slot)) return false
+    if (!this.specialReady(hero, slot, now, baseCooldownMs)) return false
+    const index = SPECIAL_SLOTS.indexOf(slot)
+    const ability = hero.kit.abilities[index]
+    if (ability.blockedByCollisionLockout && now < hero.actionLockedUntil) return false
+    const tier = hero.loadout.abilityTiers[slot] ?? 0
+    if (!ability.use({ hero, world: this, now, aimRay, target, tier })) return false
+    hero.lastSpecialAt[slot] = now
+    return true
+  }
+
+  // Puts a special straight back off cooldown (combo refunds).
+  resetSpecial(hero, id) {
+    const slot = this.specialSlot(hero, id)
+    if (slot) hero.lastSpecialAt[slot] = -Infinity
   }
 
   // The hero's role ability (Guard Up, Piercing Shot...), on its own cooldown.
@@ -370,10 +403,30 @@ export class Simulation {
     return !hero.alive || (!!base && hero.distanceTo(base) <= SHOP_RADIUS)
   }
 
+  // Inside your own base's dome (the shop zone) a hero's hull is repaired
+  // gradually. `hero.repairing` lets the renderer show it.
+  _repairAtBase(hero, dt) {
+    const base = this.strongholds[hero.team]
+    hero.repairing = false
+    if (!hero.alive || !base?.alive || hero.hp >= hero.maxHp) return
+    if (hero.distanceTo(base) > SHOP_RADIUS) return
+    hero.hp = Math.min(hero.maxHp, hero.hp + hero.maxHp * BASE_REPAIR_PER_SEC * dt)
+    hero.repairing = true
+  }
+
   // Buys and equips a module (see Loadout.buy). Returns { ok, reason }.
   buyModule(hero, moduleId) {
     if (!this.canShop(hero)) return { ok: false, reason: 'not at base' }
     const result = hero.loadout.buy(MODULE_CATALOG.find((m) => m.id === moduleId))
+    if (result.ok) hero.recomputeStats()
+    return result
+  }
+
+  // Sells the module in inventory slot `index` for half what was paid
+  // (see Loadout.sell). Same place rule as buying. Returns { ok, reason }.
+  sellModule(hero, index) {
+    if (!this.canShop(hero)) return { ok: false, reason: 'not at base' }
+    const result = hero.loadout.sell(index)
     if (result.ok) hero.recomputeStats()
     return result
   }
@@ -391,6 +444,7 @@ export class Simulation {
     this._mobGrid.rebuild(this.mobs)
 
     for (const hero of this.heroes) {
+      this._repairAtBase(hero, dt)
       if (!hero.alive) {
         // The player respawns through game/pilotCamera.js's crash sequence instead.
         if (!hero.isPlayer && now >= hero.deadUntil) hero.respawn(now)
@@ -399,8 +453,11 @@ export class Simulation {
       if (hero.isPlayer) this.stepPlayer(hero, now, dt, options)
       else runTree(hero.aiTree, hero, this, now, dt, this.traceFor(hero))
       this.effects.setShieldActive(hero, now < hero.damageReductionUntil)
-      this.effects.setBoosting(hero, now < hero.turboUntil)
+      this.effects.setBoosting(hero, now < hero.turboUntil || hero.isDashing(now))
     }
+    // Kits tick even while their hero is dead — a placed pylon or flame
+    // trail outlives its owner.
+    for (const hero of this.heroes) hero.kit.update?.(this, dt, now)
 
     for (const mob of this.mobs) {
       mob._tickStartX = mob.position.x

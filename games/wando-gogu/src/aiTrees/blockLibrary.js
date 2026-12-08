@@ -87,8 +87,8 @@ export const CONDITIONS = {
   'hp-below': (ctx, p) => ctx.unit.hp / ctx.unit.maxHp < (p.fraction ?? 0.3),
   'off-cooldown': (ctx, p) => {
     const { unit, now } = ctx
-    if (p.which === 'rocket') return now - unit.lastRocketAt >= ctx.world.specialCooldownMs(unit, 'rocket', p.cooldownMs ?? 6000)
-    if (p.which === 'turbo') return now - unit.lastTurboAt >= ctx.world.specialCooldownMs(unit, 'turbo', p.cooldownMs ?? 7000)
+    if (p.which === 'rocket') return ctx.world.specialReady(unit, 'rocket', now, p.cooldownMs ?? 6000)
+    if (p.which === 'turbo') return ctx.world.specialReady(unit, 'turbo', now, p.cooldownMs ?? 7000)
     return unit.canAttack(now)
   },
   chance: (ctx, p) => random() < (p.probability ?? 0.5),

@@ -1,0 +1,68 @@
+// Helpers shared by the special-attack kits.
+import * as THREE from 'three'
+import { otherTeam } from '../config.js'
+import { playerFireLine } from '../ai.js'
+import { hitCenterOf } from '../projectiles.js'
+
+const _a = new THREE.Vector3()
+
+// Living enemies of `team` whose position is within `radius` of `point` on
+// the ground plane and within `height` of it vertically. Heroes fly at
+// altitude while mobs walk the ground, so a ship-centered blast is a
+// cylinder rather than a sphere (a sphere around a ship at altitude would
+// never reach a mob). Returns a fresh array.
+export function enemiesInCylinder(world, point, radius, team, height = Infinity) {
+  const enemyTeam = otherTeam(team)
+  const out = []
+  for (const u of world.candidatesNear(point.x, point.z, radius)) {
+    if (!u.alive || u.team !== enemyTeam) continue
+    const dx = u.position.x - point.x
+    const dz = u.position.z - point.z
+    if (dx * dx + dz * dz > radius * radius) continue
+    if (Math.abs(hitCenterOf(u, _a).y - point.y) > height) continue
+    out.push(u)
+  }
+  return out
+}
+
+// Same, but around the segment from `a` to `b` (on the ground plane) —
+// for things laid along a path: a lance pass, a flame trail.
+export function enemiesNearSegment(world, a, b, radius, team, height = Infinity) {
+  const enemyTeam = otherTeam(team)
+  const midX = (a.x + b.x) / 2
+  const midZ = (a.z + b.z) / 2
+  const half = Math.hypot(b.x - a.x, b.z - a.z) / 2
+  const ex = b.x - a.x
+  const ez = b.z - a.z
+  const lenSq = ex * ex + ez * ez
+  const out = []
+  for (const u of world.candidatesNear(midX, midZ, half + radius)) {
+    if (!u.alive || u.team !== enemyTeam) continue
+    const t = lenSq > 0 ? Math.max(0, Math.min(1, ((u.position.x - a.x) * ex + (u.position.z - a.z) * ez) / lenSq)) : 0
+    const dx = u.position.x - (a.x + ex * t)
+    const dz = u.position.z - (a.z + ez * t)
+    if (dx * dx + dz * dz > radius * radius) continue
+    const y = a.y + (b.y - a.y) * t
+    if (Math.abs(hitCenterOf(u, _a).y - y) > height) continue
+    out.push(u)
+  }
+  return out
+}
+
+// Where a kit ability fires from and toward: the player's crosshair line
+// when there's an aim ray, else (a bot) its nose.
+export function aimLine(hero, aimRay) {
+  if (aimRay) return playerFireLine(hero, aimRay)
+  return { origin: hero.position.clone(), forward: hero.getForwardVector() }
+}
+
+// A direction `dir` rotated by `yawDeg` about world up and `pitchDeg`
+// about its own right axis — for fanning out a volley.
+export function fanDirection(dir, yawDeg, pitchDeg = 0) {
+  const out = dir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(yawDeg))
+  if (pitchDeg) {
+    const right = new THREE.Vector3().crossVectors(out, new THREE.Vector3(0, 1, 0))
+    if (right.lengthSq() > 1e-9) out.applyAxisAngle(right.normalize(), THREE.MathUtils.degToRad(pitchDeg))
+  }
+  return out.normalize()
+}

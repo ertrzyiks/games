@@ -13,6 +13,9 @@ import {
   WANDO_DAMAGE,
   WANDO_SPEED,
   xpForLevel,
+  INVENTORY_SIZE,
+  MODULE_CATALOG,
+  MODULE_MAX_OWNED,
 } from '../src/config.js'
 
 function setup() {
@@ -37,7 +40,7 @@ test("the player's specials stay locked until an ability point unlocks them", ()
   const { sim, player } = setup()
   assert.equal(sim.useSpecial(player, 'turbo', 0), false)
   player.addXp(xpForLevel(1))
-  assert.equal(sim.spendAbilityPoint(player, 'turbo').ok, true)
+  assert.equal(sim.spendAbilityPoint(player, 'slot2').ok, true)
   assert.equal(sim.useSpecial(player, 'turbo', 0), true)
   assert.equal(sim.useSpecial(player, 'turbo', 1), false, 'now on cooldown')
 })
@@ -51,7 +54,7 @@ test('AI heroes need no unlock and keep their tree cooldown at tier 0', () => {
 
 test('higher tiers and the Cooldown Coil shorten special cooldowns', () => {
   const { sim, player } = setup()
-  player.loadout.abilityTiers.rocket = 3
+  player.loadout.abilityTiers.slot1 = 3
   const tiered = sim.specialCooldownMs(player, 'rocket')
   assert.ok(tiered < ROCKET_COOLDOWN_MS)
   player.loadout.gold = 1000
@@ -67,7 +70,7 @@ test('the shop only sells at your own base, or while dead', () => {
   player.position.z = BASE_Z[TEAM.ALLY]
   assert.equal(sim.buyModule(player, 'cannon_mk1').ok, true)
   assert.equal(player.damage, WANDO_DAMAGE + 8)
-  assert.equal(player.loadout.gold, 850)
+  assert.equal(player.loadout.gold, 1000 - MODULE_CATALOG.find((m) => m.id === 'cannon_mk1').cost)
 })
 
 test('kills pay gold to whichever hero lands them, player or AI', () => {
@@ -86,4 +89,42 @@ test('an AI hero keeps its minimum flying speed after levelling up', () => {
   assert.equal(sentinel.speed, BOT_HERO_MIN_SPEED)
   sentinel.addXp(xpForLevel(1))
   assert.ok(sentinel.speed > BOT_HERO_MIN_SPEED)
+})
+
+test('equipment is a flat list: any module in any slot, buying stops when full', () => {
+  const { sim, player } = setup()
+  player.loadout.gold = 100000
+  const small = ['cannon_mk1', 'reactor_mk1', 'armor_mk1']
+  for (let i = 0; i < INVENTORY_SIZE; i++) assert.equal(sim.buyModule(player, small[i % 3]).ok, true)
+  assert.equal(player.damage, WANDO_DAMAGE + 8 * 3, 'small items stack')
+  const gold = player.loadout.gold
+  assert.deepEqual(sim.buyModule(player, 'engine_mk1'), { ok: false, reason: 'inventory full' })
+  assert.equal(player.loadout.gold, gold, 'nothing charged')
+  assert.equal(sim.buyModule(player, 'tome_xp').ok, true, 'consumables need no slot')
+})
+
+test('top items are one per ship; smaller ones stack up to the limit', () => {
+  const { sim, player } = setup()
+  player.loadout.gold = 100000
+  assert.equal(sim.buyModule(player, 'cannon_mk2').ok, true)
+  assert.deepEqual(sim.buyModule(player, 'cannon_mk2'), { ok: false, reason: 'limit reached' })
+  for (let i = 0; i < MODULE_MAX_OWNED; i++) assert.equal(sim.buyModule(player, 'utility_hullpatch').ok, true)
+  assert.deepEqual(sim.buyModule(player, 'utility_hullpatch'), { ok: false, reason: 'limit reached' })
+  sim.sellModule(player, 0)
+  assert.equal(sim.buyModule(player, 'cannon_mk2').ok, true, 'selling frees the limit again')
+})
+
+test('selling a module frees its slot and refunds half what was paid', () => {
+  const { sim, player } = setup()
+  const cost = MODULE_CATALOG.find((m) => m.id === 'cannon_mk2').cost
+  player.loadout.gold = cost
+  assert.equal(sim.buyModule(player, 'cannon_mk2').ok, true)
+  assert.equal(player.damage, WANDO_DAMAGE + 18)
+  assert.deepEqual(sim.sellModule(player, 0), { ok: true, gold: Math.floor(cost / 2) })
+  assert.equal(player.loadout.gold, Math.floor(cost / 2))
+  assert.equal(player.loadout.modules[0], null)
+  assert.equal(player.damage, WANDO_DAMAGE)
+  assert.equal(sim.sellModule(player, 0).ok, false, 'nothing left to sell')
+  player.position.z = 0
+  assert.deepEqual(sim.sellModule(player, 0), { ok: false, reason: 'not at base' })
 })

@@ -158,6 +158,15 @@ function animate() {
     lead: crashed ? null : computeLeadIndicator(world, wando, camera),
   })
   updateHealthBars(world.allAlive(), camera) // units without a bar are skipped
+  // The dome glows green and pulses while it's repairing the player.
+  const dome = shopZoneDome.material
+  if (wando.repairing) {
+    dome.color.setHex(0x5affa0)
+    dome.opacity = 0.4 + 0.12 * Math.sin(now / 160)
+  } else {
+    dome.color.setHex(0x5ad1ff)
+    dome.opacity = 0.35
+  }
 
   renderer.render(scene, camera)
 }

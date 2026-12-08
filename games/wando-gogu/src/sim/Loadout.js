@@ -14,7 +14,9 @@ import {
   ABILITY_IDS,
   ABILITY_MAX_TIER,
   ABILITY_POINTS_PER_LEVEL,
-  MODULE_SLOT,
+  INVENTORY_SIZE,
+  MODULE_SELL_SHARE,
+  MODULE_MAX_OWNED,
 } from '../config.js'
 
 export class Loadout {
@@ -26,15 +28,30 @@ export class Loadout {
     this.abilityPoints = 0
     // 0 = locked, up to ABILITY_MAX_TIER — see config.js's ABILITY_IDS.
     this.abilityTiers = Object.fromEntries(ABILITY_IDS.map((id) => [id, 0]))
-    // 3 specialized slots (one cannon/armor/engine each) + 3 utility
-    // slots — see config.js's MODULE_CATALOG/MODULE_SLOT.
-    this.modules = { cannon: null, armor: null, engine: null, utility: [null, null, null] }
+    // A flat list of INVENTORY_SIZE slots, each null or { def, paid }:
+    // def is the MODULE_CATALOG entry, paid what it cost (sell refunds
+    // MODULE_SELL_SHARE of that).
+    this.modules = new Array(INVENTORY_SIZE).fill(null)
   }
 
-  // Every equipped module, in slot order.
+  // Every equipped module's catalog entry, in slot order.
   equippedList() {
-    const { cannon, armor, engine, utility } = this.modules
-    return [cannon, armor, engine, ...utility].filter(Boolean)
+    return this.modules.filter(Boolean).map((m) => m.def)
+  }
+
+  // How many copies of module `id` are equipped.
+  ownedCount(id) {
+    return this.modules.filter((m) => m?.def.id === id).length
+  }
+
+  isInventoryFull() {
+    return this.modules.every(Boolean)
+  }
+
+  // What selling the module in slot `index` pays back.
+  sellPrice(index) {
+    const m = this.modules[index]
+    return m ? Math.floor(m.paid * MODULE_SELL_SHARE) : 0
   }
 
   // Adds XP and applies any level-ups (one ability point each). Returns
@@ -69,26 +86,40 @@ export class Loadout {
     return { ok: true }
   }
 
-  // Pays for `def` (a MODULE_CATALOG entry) and equips it, replacing
-  // whatever held that slot (no refunds); a full utility row replaces its
-  // first slot. Consumables (Tome of Experience) are used on the spot.
+  // Pays for `def` (a MODULE_CATALOG entry) and puts it in the first empty
+  // slot — refused when every slot is full or the ship already carries
+  // maxOwned(def) copies. Consumables (Tome of
+  // Experience) are used on the spot and need no slot.
   // Returns { ok, reason, levelsGained? }; the caller recomputes stats.
   buy(def) {
     if (!def) return { ok: false, reason: 'unknown module' }
     if (this.gold < def.cost) return { ok: false, reason: 'not enough gold' }
-    if (def.slot === MODULE_SLOT.CONSUMABLE) {
+    if (def.consumable) {
       // XP is pointless at max level, so refuse rather than eat gold.
       if (def.xp && this.level >= MAX_LEVEL) return { ok: false, reason: 'max level' }
       this.gold -= def.cost
       return { ok: true, levelsGained: def.xp ? this.addXp(def.xp) : 0 }
     }
-    if (def.slot === MODULE_SLOT.UTILITY) {
-      const emptyIndex = this.modules.utility.findIndex((m) => !m)
-      this.modules.utility[emptyIndex === -1 ? 0 : emptyIndex] = def
-    } else {
-      this.modules[def.slot] = def
-    }
+    if (this.ownedCount(def.id) >= maxOwned(def)) return { ok: false, reason: 'limit reached' }
+    const emptyIndex = this.modules.findIndex((m) => !m)
+    if (emptyIndex === -1) return { ok: false, reason: 'inventory full' }
+    this.modules[emptyIndex] = { def, paid: def.cost }
     this.gold -= def.cost
     return { ok: true }
   }
+
+  // Removes the module in slot `index` and refunds half its price.
+  // Returns { ok, reason, gold? }; the caller recomputes stats.
+  sell(index) {
+    if (!this.modules[index]) return { ok: false, reason: 'empty slot' }
+    const gold = this.sellPrice(index)
+    this.modules[index] = null
+    this.gold += gold
+    return { ok: true, gold }
+  }
+}
+
+// How many copies of `def` one ship may carry.
+export function maxOwned(def) {
+  return def.maxOwned ?? MODULE_MAX_OWNED
 }

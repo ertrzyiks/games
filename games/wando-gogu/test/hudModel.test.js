@@ -21,7 +21,7 @@ test('the HUD model reflects the player hero and the map', () => {
   assert.equal(m.towers.ally.length, 3)
   assert.deepEqual(m.towers.ally[0], [1, 1])
   // The player starts with every special locked (tier 0).
-  assert.deepEqual(m.locked, { rocket: true, turbo: true, shield: true })
+  assert.deepEqual(m.locked, [true, true, true])
   assert.equal(m.matchOver, null)
 })
 

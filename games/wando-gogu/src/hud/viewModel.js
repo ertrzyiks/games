@@ -2,7 +2,7 @@
 // read from the simulation each frame. hud.render() takes it and does only
 // DOM work, so all "what does the HUD show" logic lives here — pure, and
 // testable without a browser (test/hudModel.test.js).
-import { TEAM, LANE_X, PITCH_LIMIT } from '../config.js'
+import { TEAM, LANE_X, PITCH_LIMIT, SPECIAL_SLOTS } from '../config.js'
 
 // Display stats for a hero (or its baseStats): fire rate as shots/sec.
 function displayStats(s) {
@@ -12,6 +12,7 @@ function displayStats(s) {
     fireRate: 1000 / s.attackIntervalMs,
     speed: s.speed,
     stamina: s.maxHp,
+    abilityPower: 1 + (s.abilityPower || 0),
   }
 }
 
@@ -62,14 +63,24 @@ export function buildHudModel(sim, hero, now) {
     cooldowns: {
       ability: cooldownFrac(now, hero.lastAbilityAt, hero.ability.cooldownMs),
       fire: cooldownFrac(now, hero.lastAttackAt, hero.attackIntervalMs, lockFrac),
-      rocket: cooldownFrac(now, hero.lastRocketAt, sim.specialCooldownMs(hero, 'rocket'), lockFrac),
-      turbo: cooldownFrac(now, hero.lastTurboAt, sim.specialCooldownMs(hero, 'turbo')),
-      shield: cooldownFrac(now, hero.lastShieldAt, sim.specialCooldownMs(hero, 'shield')),
+      // One per special slot (keys 1/2/3). An ability the collision
+      // lockout blocks reads as fully on cooldown during it, like the gun.
+      specials: SPECIAL_SLOTS.map((slot, i) =>
+        cooldownFrac(
+          now,
+          hero.lastSpecialAt[slot],
+          sim.specialCooldownMs(hero, slot),
+          hero.kit.abilities[i].blockedByCollisionLockout ? lockFrac : 0
+        )
+      ),
     },
-    locked: {
-      rocket: !loadout.isUnlocked('rocket'),
-      turbo: !loadout.isUnlocked('turbo'),
-      shield: !loadout.isUnlocked('shield'),
+    locked: SPECIAL_SLOTS.map((slot) => !loadout.isUnlocked(slot)),
+    // What the hero's kit puts in each slot (icon/name/colour/description)
+    // and its small per-slot readouts (charge, lock count...).
+    kit: {
+      id: hero.kit.id,
+      abilities: hero.kit.abilities.map(({ id, name, icon, color, desc }) => ({ id, name, icon, color, desc })),
+      badges: hero.kit.badges?.(now) ?? [null, null, null],
     },
     abilityTiers: loadout.abilityTiers,
     abilityPoints: loadout.abilityPoints,

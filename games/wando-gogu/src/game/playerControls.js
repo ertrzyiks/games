@@ -3,7 +3,7 @@
 // The only thing checked here is UI state — `isFrozen()` (shop panel or AI
 // debug view open).
 import * as THREE from 'three'
-import { MODULE_CATALOG } from '../config.js'
+import { MODULE_CATALOG, SPECIAL_SLOTS } from '../config.js'
 
 export function createPlayerControls({ world, hero, hud, camera, isFrozen }) {
   // The camera's own view ray — see ai.js's manualAttack for why the
@@ -31,13 +31,13 @@ export function createPlayerControls({ world, hero, hud, camera, isFrozen }) {
   setAutoFire(true) // on by default
   hud.fireButton.addEventListener('pointerdown', () => setAutoFire(!autoFire))
 
-  function trySpecial(id) {
+  // Special slots 1-3: whatever the hero's kit puts there (src/specials/).
+  // Every special gets the crosshair line; ones that don't aim ignore it.
+  function trySpecial(slot) {
     if (isFrozen()) return
-    world.useSpecial(hero, id, performance.now(), { aimRay: id === 'rocket' ? getAimRay() : undefined })
+    world.useSpecial(hero, slot, performance.now(), { aimRay: getAimRay() })
   }
-  hud.rocketButton.addEventListener('pointerdown', () => trySpecial('rocket'))
-  hud.turboButton.addEventListener('pointerdown', () => trySpecial('turbo'))
-  hud.shieldButton.addEventListener('pointerdown', () => trySpecial('shield'))
+  hud.specialButtons.forEach((button, i) => button.addEventListener('pointerdown', () => trySpecial(SPECIAL_SLOTS[i])))
 
   window.addEventListener('keydown', (e) => {
     if (e.key === ' ' || e.key === 'Enter') {
@@ -46,11 +46,11 @@ export function createPlayerControls({ world, hero, hud, camera, isFrozen }) {
     }
     const key = e.key.toLowerCase()
     if (key === 'f' && !e.repeat) setAutoFire(!autoFire)
-    if (e.key === '1') trySpecial('rocket')
-    if (e.key === '2' || key === 't') trySpecial('turbo')
-    // Just '3', not an 's' mirror like turbo's 't' — 's' is already WASD
+    if (e.key === '1') trySpecial('slot1')
+    if (e.key === '2' || key === 't') trySpecial('slot2')
+    // Just '3', no letter mirror like slot 2's 't' — 's' is already WASD
     // pitch-down (see input.js's keyboardSteer).
-    if (e.key === '3') trySpecial('shield')
+    if (e.key === '3') trySpecial('slot3')
     if (key === 'b') hud.toggleShop()
   })
   window.addEventListener('keyup', (e) => {
@@ -62,6 +62,10 @@ export function createPlayerControls({ world, hero, hud, camera, isFrozen }) {
   for (const mod of MODULE_CATALOG) {
     hud.moduleBuyButtons[mod.id].addEventListener('pointerdown', () => world.buyModule(hero, mod.id))
   }
+  // Equipment — selling refunds half what was paid (Simulation.sellModule).
+  hud.inventorySellButtons.forEach((btn, i) => {
+    btn.addEventListener('pointerdown', () => world.sellModule(hero, i))
+  })
   // Abilities header — spends a level-up point to raise one special's tier.
   for (const id of Object.keys(hud.abilityUpgradeButtons)) {
     hud.abilityUpgradeButtons[id].addEventListener('pointerdown', () => world.spendAbilityPoint(hero, id))

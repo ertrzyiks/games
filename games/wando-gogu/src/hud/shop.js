@@ -1,10 +1,10 @@
 // The shop: a button shown near the player's base and the fullscreen
 // panel with ability upgrades, the module catalog (tabbed by stat) and the
 // ship inventory.
-import { MODULE_CATALOG, ABILITY_IDS, ABILITY_MAX_TIER } from '../config.js'
+import { MODULE_CATALOG, ABILITY_IDS, ABILITY_MAX_TIER, INVENTORY_SIZE } from '../config.js'
+import { maxOwned } from '../sim/Loadout.js'
 import { STAT_FIELD, STAT_ICON, STAT_LABEL, moduleStatBadges } from './stats.js'
 
-const SLOT_LABEL = { cannon: 'Cannon', armor: 'Armor', engine: 'Engine', utility: 'Utility', consumable: 'Consumable' }
 // Shop tabs: "All" plus one per tracked stat, plus "Other" for modules
 // that boost something outside those 5 (Cooldown Coil's cooldownReduction,
 // Salvage Scanner's goldGainBonus, the Tome of Experience's xp). Abilities
@@ -15,14 +15,10 @@ const SHOP_TABS = [
   ...STAT_FIELD.map(({ stat }) => ({ id: stat, icon: STAT_ICON[stat], label: STAT_LABEL[stat] })),
   { id: 'other', icon: '✨', label: 'Other' },
 ]
-// Display metadata for the 3 special attacks (config.js's ABILITY_IDS) —
-// purely cosmetic, matched to each action button's own icon/color so the
-// Abilities tab and the bottom-right buttons read as the same thing.
-const ABILITY_INFO = {
-  rocket: { icon: '🚀', color: '#ffa03c', name: 'Rocket', desc: 'A heavy single shot that explodes in a radius.' },
-  turbo: { icon: '⚡', color: '#7cffb2', name: 'Turbo', desc: 'Temporary speed boost.' },
-  shield: { icon: '🛡', color: '#cfd8ff', name: 'Shield', desc: 'Halves incoming damage for a few seconds.' },
-}
+// The 3 special slots (config.js's ABILITY_IDS) show whatever the hero's
+// kit puts in them — setAbilityInfo fills in icon/name/colour/description
+// from the HUD view model, matching the action buttons.
+const PLACEHOLDER_ABILITY = { icon: '', color: '#5ad1ff', name: '', desc: '' }
 // Which tab(s) (besides "all", added separately) a module belongs to —
 // every stat it boosts, or "other" if it boosts none of the 5 tracked
 // ones. A module can land in more than one stat tab if it ever boosts
@@ -114,7 +110,7 @@ export function createShop(root) {
   abilitiesHeader.appendChild(abilityPointsText)
   const abilityRows = {}
   for (const id of ABILITY_IDS) {
-    const info = ABILITY_INFO[id]
+    const info = PLACEHOLDER_ABILITY
     const row = document.createElement('div')
     row.style.cssText =
       'flex:1;min-width:230px;display:flex;align-items:center;gap:10px;' +
@@ -129,7 +125,8 @@ export function createShop(root) {
       `position:relative;flex:none;width:52px;height:52px;border-radius:50%;background:#1a2230;` +
       `border:3px solid ${info.color};display:flex;align-items:center;justify-content:center;` +
       'font-size:22px;transition:filter 150ms,opacity 150ms'
-    iconCircle.textContent = info.icon
+    const iconText = document.createElement('span')
+    iconCircle.appendChild(iconText)
     const tierPips = document.createElement('span')
     tierPips.style.cssText =
       `position:absolute;bottom:-7px;left:50%;transform:translateX(-50%);font-size:8px;` +
@@ -140,8 +137,8 @@ export function createShop(root) {
     const infoEl = document.createElement('div')
     infoEl.style.flex = '1'
     infoEl.innerHTML =
-      `<div style="font-weight:bold;font-size:13px">${info.name}</div>` +
-      `<div style="font-size:11px;color:#9aa4b2">${info.desc}</div>` +
+      `<div class="ability-name" style="font-weight:bold;font-size:13px"></div>` +
+      `<div class="ability-desc" style="font-size:11px;color:#9aa4b2"></div>` +
       `<div class="tier-text" style="font-size:12px;margin-top:2px;color:${info.color}"></div>`
     row.appendChild(infoEl)
 
@@ -153,10 +150,14 @@ export function createShop(root) {
     row.appendChild(upgradeBtn)
     abilitiesHeader.appendChild(row)
     abilityRows[id] = {
+      row,
+      nameEl: infoEl.querySelector('.ability-name'),
+      descEl: infoEl.querySelector('.ability-desc'),
       upgradeBtn,
       tierTextEl: infoEl.querySelector('.tier-text'),
       tierPips,
       iconCircle,
+      iconText,
     }
   }
   shopCard.appendChild(abilitiesHeader)
@@ -185,11 +186,9 @@ export function createShop(root) {
   shopLeftCol.style.cssText = 'flex:1;min-width:0;min-height:0;overflow-y:auto'
   shopBody.appendChild(shopLeftCol)
 
-  // Ship inventory — what's actually mounted in each of the 6 slots right
-  // now, laid out as a grid over a ship blueprint so "what do I have"
-  // reads as a loadout diagram instead of scanning every catalog row's
-  // Buy/Equipped button state on the left. Kept in sync by updateShop, the
-  // same call main.js already makes every frame for the catalog.
+  // Equipment — the ship's flat list of INVENTORY_SIZE slots: what's
+  // mounted right now, each with a Sell button (half what was paid), laid
+  // over a ship blueprint. Kept in sync by updateShop.
   const shopRightCol = document.createElement('div')
   shopRightCol.style.cssText =
     'flex:none;width:260px;min-height:0;overflow-y:auto;border-left:1px solid #3a4356;padding-left:16px'
@@ -198,14 +197,11 @@ export function createShop(root) {
   const shopLoadout = document.createElement('div')
   shopLoadout.style.cssText = 'display:flex;flex-direction:column;gap:6px'
   const loadoutTitle = document.createElement('div')
-  loadoutTitle.textContent = 'Ship Inventory'
   loadoutTitle.style.cssText = 'font-weight:bold;font-size:13px;color:#9aa4b2'
   shopLoadout.appendChild(loadoutTitle)
 
-  // The blueprint is the positioning context (position:relative) for both
-  // its own background SVG and the slot grid stacked on top of it — later
-  // DOM siblings paint over earlier ones at the same (static) stacking
-  // level, so the grid simply needs to come after the SVG in markup.
+  // The blueprint is the positioning context for its background SVG and
+  // the slot grid stacked on top of it.
   const blueprint = document.createElement('div')
   blueprint.style.cssText =
     'position:relative;aspect-ratio:3/4;border-radius:10px;overflow:hidden;' +
@@ -213,38 +209,29 @@ export function createShop(root) {
   blueprint.innerHTML = SHIP_BLUEPRINT_SVG
   shopLoadout.appendChild(blueprint)
 
-  // Slot layout mirrors ship anatomy: nose weapon flanked by wing-mounted
-  // utility up top, hull/engine/tail-fin utility along the bottom.
-  const LOADOUT_SLOTS = [
-    { key: 'utility0', label: 'Utility' },
-    { key: 'cannon', label: 'Cannon' },
-    { key: 'utility1', label: 'Utility' },
-    { key: 'armor', label: 'Armor' },
-    { key: 'engine', label: 'Engine' },
-    { key: 'utility2', label: 'Utility' },
-  ]
   const slotGrid = document.createElement('div')
   slotGrid.style.cssText =
-    'position:absolute;inset:8px;display:grid;grid-template-columns:1fr 1fr 1fr;' +
-    'grid-template-rows:1fr 1fr;gap:6px'
+    'position:absolute;inset:8px;display:grid;grid-template-columns:1fr 1fr;' +
+    `grid-template-rows:repeat(${INVENTORY_SIZE / 2}, 1fr);gap:6px`
   blueprint.appendChild(slotGrid)
-  const loadoutValueEls = {}
-  for (const slot of LOADOUT_SLOTS) {
+  const inventoryCells = []
+  for (let i = 0; i < INVENTORY_SIZE; i++) {
     const cell = document.createElement('div')
     cell.style.cssText =
-      'display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;' +
+      'display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;' +
       'background:rgba(10,22,34,0.75);border:1px solid rgba(90,209,255,0.35);border-radius:8px;' +
       'padding:4px;text-align:center;min-width:0;overflow:hidden'
-    const label = document.createElement('div')
-    label.textContent = slot.label
-    label.style.cssText = 'font-size:10px;color:#6fa8c9;white-space:nowrap'
     const value = document.createElement('div')
     value.style.cssText = 'font-size:10px;font-weight:bold;color:#5a6478;line-height:1.25'
     value.textContent = '— empty —'
-    cell.appendChild(label)
+    const sellBtn = document.createElement('button')
+    sellBtn.style.cssText =
+      'display:none;padding:2px 10px;border-radius:10px;border:1px solid #ffb35a;background:transparent;' +
+      'color:#ffb35a;font-weight:bold;font-size:10px;pointer-events:auto;cursor:pointer'
     cell.appendChild(value)
+    cell.appendChild(sellBtn)
     slotGrid.appendChild(cell)
-    loadoutValueEls[slot.key] = value
+    inventoryCells.push({ cell, value, sellBtn, key: '' })
   }
   shopRightCol.appendChild(shopLoadout)
 
@@ -262,7 +249,9 @@ export function createShop(root) {
     const badges = moduleStatBadges(mod)
     info.innerHTML =
       `<div style="font-weight:bold;font-size:13px">${mod.name}</div>` +
-      `<div style="font-size:11px;color:#9aa4b2">${SLOT_LABEL[mod.slot]} · ${mod.cost}g</div>` +
+      `<div style="font-size:11px;color:#9aa4b2">${mod.consumable ? 'Consumable · ' : ''}${mod.cost}g` +
+      (mod.consumable ? '' : maxOwned(mod) === 1 ? ' · <span style="color:#ffcc33">1 per ship</span>' : ` · up to ${maxOwned(mod)}`) +
+      `<span class="owned" style="color:#7cffb2"></span></div>` +
       (mod.desc ? `<div style="font-size:11px;color:#cfd8e3">${mod.desc}</div>` : '') +
       (badges ? `<div style="font-size:12px;margin-top:2px">${badges}</div>` : '')
     const buyBtn = document.createElement('button')
@@ -273,7 +262,7 @@ export function createShop(root) {
     row.appendChild(info)
     row.appendChild(buyBtn)
     shopList.appendChild(row)
-    moduleRows[mod.id] = { buyBtn, row, categories: moduleCategories(mod) }
+    moduleRows[mod.id] = { buyBtn, row, ownedEl: info.querySelector('.owned'), categories: moduleCategories(mod) }
   }
 
   const shopTabButtons = {}
@@ -369,7 +358,23 @@ export function createShop(root) {
       return shopPanel.style.display === 'flex'
     },
     moduleBuyButtons: Object.fromEntries(Object.entries(moduleRows).map(([id, r]) => [id, r.buyBtn])),
+    // One per equipment slot, in order — selling empties that slot.
+    inventorySellButtons: inventoryCells.map((c) => c.sellBtn),
     abilityUpgradeButtons: Object.fromEntries(ABILITY_IDS.map((id) => [id, abilityRows[id].upgradeBtn])),
+    // kit = the HUD view model's kit — restyles each slot's card.
+    setAbilityInfo(kit) {
+      ABILITY_IDS.forEach((id, i) => {
+        const a = kit.abilities[i]
+        const r = abilityRows[id]
+        r.nameEl.textContent = a.name
+        r.descEl.textContent = a.desc
+        r.iconText.textContent = a.icon
+        r.iconCircle.style.borderColor = a.color
+        r.row.style.borderLeftColor = a.color
+        r.tierTextEl.style.color = a.color
+        r.tierPips.style.color = a.color
+      })
+    },
     // Called every frame alongside updateShop, same reasoning.
     updateAbilities(points, tiers) {
       abilityPointsText.textContent = `✨ ${points} ability point${points === 1 ? '' : 's'} to spend`
@@ -393,44 +398,43 @@ export function createShop(root) {
     },
     // Called every frame; cheap (a dozen small DOM writes) and the panel is
     // hidden most of the time anyway.
-    updateShop(gold, equippedModules) {
+    // `inventory` = Loadout.modules: INVENTORY_SIZE entries, each null or
+    // { def, paid }; `sellShare` = config's MODULE_SELL_SHARE.
+    updateShop(gold, inventory, sellShare) {
       shopGoldText.textContent = `\u{1F4B0} ${gold}`
-      const slotModules = {
-        cannon: equippedModules.cannon,
-        armor: equippedModules.armor,
-        engine: equippedModules.engine,
-        utility0: equippedModules.utility[0],
-        utility1: equippedModules.utility[1],
-        utility2: equippedModules.utility[2],
-      }
-      for (const [key, mod] of Object.entries(slotModules)) {
-        const el = loadoutValueEls[key]
-        if (!mod) {
-          el.textContent = '— empty —'
-          el.style.color = '#5a6478'
-        } else {
-          const badges = moduleStatBadges(mod)
-          el.innerHTML = badges
-            ? `${mod.name}<div style="font-weight:normal;font-size:9px">${badges}</div>`
-            : mod.name
-          el.style.color = '#fff'
+      const used = inventory.filter(Boolean).length
+      const full = used >= inventory.length
+      loadoutTitle.textContent = `Equipment ${used}/${inventory.length}` + (full ? ' — full, sell to make room' : '')
+      inventory.forEach((item, i) => {
+        const c = inventoryCells[i]
+        const key = item ? `${item.def.id}|${item.paid}` : ''
+        if (c.key === key) return // unchanged — skip the DOM writes
+        c.key = key
+        if (!item) {
+          c.value.textContent = '— empty —'
+          c.value.style.color = '#5a6478'
+          c.sellBtn.style.display = 'none'
+          return
         }
-      }
-      const equippedIds = new Set(
-        [
-          equippedModules.cannon?.id,
-          equippedModules.armor?.id,
-          equippedModules.engine?.id,
-          ...equippedModules.utility.map((m) => m?.id),
-        ].filter(Boolean)
-      )
+        const badges = moduleStatBadges(item.def)
+        c.value.innerHTML = badges
+          ? `${item.def.name}<div style="font-weight:normal;font-size:9px">${badges}</div>`
+          : item.def.name
+        c.value.style.color = '#fff'
+        c.sellBtn.textContent = `Sell ${Math.floor(item.paid * sellShare)}g`
+        c.sellBtn.style.display = ''
+      })
+      const owned = {}
+      for (const item of inventory) if (item) owned[item.def.id] = (owned[item.def.id] ?? 0) + 1
       for (const mod of MODULE_CATALOG) {
-        const { buyBtn } = moduleRows[mod.id]
-        const equipped = equippedIds.has(mod.id)
+        const { buyBtn, ownedEl } = moduleRows[mod.id]
+        const atLimit = !mod.consumable && (owned[mod.id] ?? 0) >= maxOwned(mod)
+        const blocked = atLimit || (!mod.consumable && full)
         const affordable = gold >= mod.cost
-        buyBtn.disabled = !affordable
-        buyBtn.style.opacity = affordable ? '1' : '0.4'
-        buyBtn.textContent = equipped ? 'Equipped' : 'Buy'
+        buyBtn.disabled = blocked || !affordable
+        buyBtn.style.opacity = blocked || !affordable ? '0.4' : '1'
+        buyBtn.textContent = atLimit ? 'Max' : blocked ? 'Full' : 'Buy'
+        ownedEl.textContent = owned[mod.id] ? ` · owned ×${owned[mod.id]}` : ''
       }
     },
   }

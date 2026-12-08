@@ -58,6 +58,7 @@ export class Unit {
     this.attackAimStart = 0
     this.attackLastTickAt = null
     this.lastDamagedBy = null // who most recently hit this unit — see World.awardGold
+    this.abilityPower = 0 // heroes raise it with modules — see specials/power.js
     // Only ever set on the player's hero, by main.js, while the dev-only AI
     // debug mode is active — she's frozen and can't bounce off collisions
     // or dodge while spectating, so without this she'd just stand there and
@@ -105,6 +106,9 @@ export class Unit {
     if (this.defense > 0) amount *= 1 - this.defense
     if (now < this.damageReductionUntil) amount *= 1 - SHIELD_DAMAGE_REDUCTION
     if (this.guardedBy?.alive) amount *= 1 - TOWER_PROTECTED_DAMAGE_REDUCTION
+    // A hero's special kit may reduce or bank incoming damage (Hero
+    // defines this; other units don't).
+    if (this.modifyIncomingDamage) amount = this.modifyIncomingDamage(amount, attacker, now)
     if (this.shield > 0) {
       const absorbed = Math.min(this.shield, amount)
       this.shield -= absorbed

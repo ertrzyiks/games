@@ -30,6 +30,18 @@ const UP = new THREE.Vector3(0, 1, 0)
 const ROCKET_GEOMETRY = new THREE.ConeGeometry(0.22, 0.9, 8)
 const ROCKET_MATERIAL = new THREE.MeshStandardMaterial({ color: 0xff6a00 })
 
+// Special-attack projectiles (specials/): homing missiles (small team-
+// coloured cones), cluster bomblets and scatter pellets.
+const MISSILE_GEOMETRY = new THREE.ConeGeometry(0.16, 0.7, 6)
+const MISSILE_MATERIAL = {
+  [TEAM.ALLY]: new THREE.MeshBasicMaterial({ color: 0xff5a7a }),
+  [TEAM.ENEMY]: new THREE.MeshBasicMaterial({ color: 0xff9a3c }),
+}
+const BOMBLET_GEOMETRY = new THREE.SphereGeometry(0.22, 6, 4)
+const BOMBLET_MATERIAL = new THREE.MeshBasicMaterial({ color: 0xffb347 })
+const PELLET_GEOMETRY = new THREE.SphereGeometry(0.14, 6, 4)
+const PELLET_MATERIAL = new THREE.MeshBasicMaterial({ color: 0x7cffb2 })
+
 const AIM_LINE_MATERIAL = new THREE.LineBasicMaterial({ color: 0xff3b1f })
 
 // Shield (ai.js's activateShield) — a translucent bubble that wraps the
@@ -73,6 +85,8 @@ export function createEffectsSystem(scene) {
   const boosting = new Map() // hero -> timestamp of its last boost-flame spawn
   const boostParticles = []
   const _dir = new THREE.Vector3()
+  const visuals = [] // { obj, mesh, update(now) } — see trackVisual
+  const blasts = []
 
   function triggerAttackEffect(attacker, target) {
     spawnFlash(target)
@@ -84,10 +98,12 @@ export function createEffectsSystem(scene) {
   // VISUAL_OFFSET_EASE_S of flight, so a bolt visibly leaves the ship yet is
   // drawn exactly on its true path by the time it could hit anything.
   function trackProjectile(proj) {
-    const rocket = proj.kind === 'rocket'
-    const mesh = rocket
-      ? new THREE.Mesh(ROCKET_GEOMETRY, ROCKET_MATERIAL)
-      : new THREE.Mesh(PROJECTILE_GEOMETRY[proj.team], PROJECTILE_MATERIAL[proj.team])
+    let mesh
+    if (proj.kind === 'rocket') mesh = new THREE.Mesh(ROCKET_GEOMETRY, ROCKET_MATERIAL)
+    else if (proj.kind === 'missile') mesh = new THREE.Mesh(MISSILE_GEOMETRY, MISSILE_MATERIAL[proj.team])
+    else if (proj.kind === 'bomblet') mesh = new THREE.Mesh(BOMBLET_GEOMETRY, BOMBLET_MATERIAL)
+    else if (proj.kind === 'pellet') mesh = new THREE.Mesh(PELLET_GEOMETRY, PELLET_MATERIAL)
+    else mesh = new THREE.Mesh(PROJECTILE_GEOMETRY[proj.team], PROJECTILE_MATERIAL[proj.team])
     _dir.copy(proj.velocity).normalize()
     mesh.quaternion.setFromUnitVectors(UP, _dir)
     placeProjectileMesh(proj, mesh)
@@ -161,6 +177,30 @@ export function createEffectsSystem(scene) {
     explosions.push({ mesh, start: performance.now(), duration: 320 })
   }
 
+  // An expanding, fading sphere out to `radius` — a nova or shrapnel burst.
+  function spawnBlast(point, radius, color = 0xffa03c) {
+    const mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(radius, 20, 12),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, depthWrite: false })
+    )
+    mesh.position.copy(point)
+    scene.add(mesh)
+    blasts.push({ mesh, start: performance.now() })
+  }
+
+  // Draws a special-attack object (specials/) until it's `done` or its
+  // `until` passes. Kinds: 'bubble' (a shield around obj.unit, dimming
+  // with hp), 'pylon' (a beacon with its taunt radius),
+  // 'trail' (a burning line a→b), 'lock' (a marker over a painted unit,
+  // one pip per lock), 'flares' (decoy sparks at position).
+  function trackVisual(obj) {
+    const build = VISUAL_BUILDERS[obj.kind]
+    if (!build) return
+    const { mesh, update } = build(obj)
+    scene.add(mesh)
+    visuals.push({ obj, mesh, update: update ?? (() => {}) })
+  }
+
   // Tower telegraph line (see ai.js's towerStep) — one persistent line per
   // tower, stored on the tower itself since there are only ever a handful.
   function startAimLine(tower, target) {
@@ -196,6 +236,35 @@ export function createEffectsSystem(scene) {
         projectiles.splice(i, 1)
       } else {
         placeProjectileMesh(proj, mesh)
+        // Homing projectiles turn in flight — keep the nose on the velocity.
+        if (proj.homing) mesh.quaternion.setFromUnitVectors(UP, _dir.copy(proj.velocity).normalize())
+      }
+    }
+
+    for (let i = visuals.length - 1; i >= 0; i--) {
+      const v = visuals[i]
+      if (v.obj.done || (v.obj.until !== undefined && now >= v.obj.until)) {
+        scene.remove(v.mesh)
+        v.mesh.traverse((o) => {
+          o.geometry?.dispose()
+          o.material?.dispose()
+        })
+        visuals.splice(i, 1)
+      } else {
+        v.update(now)
+      }
+    }
+
+    for (let i = blasts.length - 1; i >= 0; i--) {
+      const b = blasts[i]
+      const t = Math.min(1, (now - b.start) / 450)
+      b.mesh.scale.setScalar(0.15 + t * 0.85)
+      b.mesh.material.opacity = 0.55 * (1 - t)
+      if (t >= 1) {
+        scene.remove(b.mesh)
+        b.mesh.geometry.dispose()
+        b.mesh.material.dispose()
+        blasts.splice(i, 1)
       }
     }
 
@@ -253,6 +322,8 @@ export function createEffectsSystem(scene) {
     triggerAttackEffect,
     trackProjectile,
     spawnExplosion,
+    spawnBlast,
+    trackVisual,
     setShieldActive,
     setBoosting,
     startAimLine,
@@ -260,4 +331,119 @@ export function createEffectsSystem(scene) {
     cancelAimLine,
     update,
   }
+}
+
+// One builder per trackVisual kind: returns the mesh (meshes own their
+// geometry/materials, disposed on removal) and an optional per-frame update.
+const VISUAL_BUILDERS = {
+  // The Bastion's Hardlight Shield: a translucent bubble with a hardlight
+  // lattice that follows its unit, fading as it loses HP and flashing
+  // white when it soaks a hit.
+  bubble(obj) {
+    const mesh = new THREE.Group()
+    const shell = new THREE.Mesh(
+      new THREE.SphereGeometry(obj.radius, 24, 16),
+      new THREE.MeshBasicMaterial({ color: 0x6fd3ff, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false })
+    )
+    const lattice = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(obj.radius * 1.01, 1)),
+      new THREE.LineBasicMaterial({ color: 0xbdefff, transparent: true, opacity: 0.8, depthWrite: false })
+    )
+    mesh.add(shell, lattice)
+    const color = new THREE.Color()
+    const base = new THREE.Color(0x6fd3ff)
+    const white = new THREE.Color(0xffffff)
+    const place = () => mesh.position.copy(obj.unit.position)
+    place()
+    return {
+      mesh,
+      update(now) {
+        place()
+        const health = Math.max(0, obj.hp / obj.maxHp)
+        const flash = Math.max(0, 1 - (now - obj.hitAt) / 180)
+        shell.material.color.copy(color.copy(base).lerp(white, flash * 0.7))
+        shell.material.opacity = 0.1 + 0.22 * health + 0.04 * Math.sin(now / 110) + 0.25 * flash
+        lattice.material.opacity = 0.3 + 0.5 * health
+        lattice.rotation.y = now / 1400
+        lattice.rotation.x = now / 2300
+      },
+    }
+  },
+  pylon(obj) {
+    const mesh = new THREE.Group()
+    mesh.position.copy(obj.position)
+    const core = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.9),
+      new THREE.MeshBasicMaterial({ color: 0xffcc33 })
+    )
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(obj.radius, 0.12, 6, 64),
+      new THREE.MeshBasicMaterial({ color: 0xffcc33, transparent: true, opacity: 0.6 })
+    )
+    ring.rotation.x = Math.PI / 2
+    mesh.add(core, ring)
+    return {
+      mesh,
+      update(now) {
+        core.rotation.y = now / 300
+        ring.material.opacity = 0.35 + 0.25 * Math.sin(now / 120)
+      },
+    }
+  },
+  trail(obj) {
+    const length = obj.a.distanceTo(obj.b)
+    const mesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.5, 0.5, Math.max(length, 0.1), 8, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xff7a2a, transparent: true, opacity: 0.6, depthWrite: false })
+    )
+    mesh.position.copy(obj.a).add(obj.b).multiplyScalar(0.5)
+    if (length > 1e-6) mesh.quaternion.setFromUnitVectors(UP, obj.b.clone().sub(obj.a).normalize())
+    return {
+      mesh,
+      update(now) {
+        mesh.material.opacity = 0.4 + 0.25 * Math.sin(now / 50)
+      },
+    }
+  },
+  lock(obj) {
+    const mesh = new THREE.Group()
+    const pips = []
+    for (let i = 0; i < 6; i++) {
+      const pip = new THREE.Mesh(new THREE.OctahedronGeometry(0.28), new THREE.MeshBasicMaterial({ color: 0xff3355 }))
+      pip.visible = false
+      mesh.add(pip)
+      pips.push(pip)
+    }
+    return {
+      mesh,
+      update(now) {
+        const u = obj.unit
+        mesh.position.set(u.position.x, u.position.y + (u.hitCenterY ?? 0) + (u.kind === 'tower' ? 7 : 2.6), u.position.z)
+        pips.forEach((pip, i) => {
+          pip.visible = i < obj.count
+          pip.position.x = (i - (obj.count - 1) / 2) * 0.7
+          pip.rotation.y = now / 200
+        })
+      },
+    }
+  },
+  flares(obj) {
+    const mesh = new THREE.Group()
+    mesh.position.copy(obj.position)
+    const sparks = []
+    for (let i = 0; i < 5; i++) {
+      const spark = new THREE.Mesh(new THREE.SphereGeometry(0.35, 6, 4), new THREE.MeshBasicMaterial({ color: 0xffe27a }))
+      mesh.add(spark)
+      sparks.push({ spark, angle: (i / 5) * Math.PI * 2 })
+    }
+    return {
+      mesh,
+      update(now) {
+        for (const { spark, angle } of sparks) {
+          const a = angle + now / 250
+          spark.position.set(Math.cos(a) * 1.6, Math.sin(now / 90 + angle) * 0.6, Math.sin(a) * 1.6)
+        }
+      },
+    }
+  },
 }

@@ -3,7 +3,7 @@
 // frame's view model (viewModel.js's buildHudModel plus the camera/aim
 // state main.js owns) to all of them, remembering just enough of the last
 // frame to fire one-shot effects (gold popups, damage flash, match over).
-import { ABILITY_MAX_TIER } from '../config.js'
+import { ABILITY_MAX_TIER, MODULE_SELL_SHARE } from '../config.js'
 import { createReticle } from './reticle.js'
 import { createBattleStrip } from './battleStrip.js'
 import { createPilotPanel } from './pilotPanel.js'
@@ -51,19 +51,20 @@ export function createHud(container) {
 
     actions.setAbilityCooldown(m.cooldowns.ability)
     actions.setFireCooldown(m.cooldowns.fire)
-    actions.setRocketLocked(m.locked.rocket)
-    actions.setTurboLocked(m.locked.turbo)
-    actions.setShieldLocked(m.locked.shield)
+    if (m.kit.id !== last?.kitId) {
+      actions.setKit(m.kit)
+      shop.setAbilityInfo(m.kit)
+    }
+    actions.setSpecialCooldowns(m.cooldowns.specials)
+    actions.setSpecialLocked(m.locked)
     actions.setAbilityTiers(m.abilityTiers, ABILITY_MAX_TIER)
-    actions.setRocketCooldown(m.cooldowns.rocket)
-    actions.setTurboCooldown(m.cooldowns.turbo)
-    actions.setShieldCooldown(m.cooldowns.shield)
+    actions.setSpecialBadges(m.kit.badges)
 
     gyro.setGyro(m.gyro.yaw, m.gyro.pitchFrac)
 
     shop.setShopAvailable(m.shopAvailable)
     if (m.shopAvailable) {
-      shop.updateShop(m.gold, m.modules)
+      shop.updateShop(m.gold, m.modules, MODULE_SELL_SHARE)
       shop.updateAbilities(m.abilityPoints, m.abilityTiers)
     }
 
@@ -77,7 +78,7 @@ export function createHud(container) {
     overlays.setRespawnCountdown(m.respawnSeconds ?? null)
     if (m.matchOver && !last?.matchOver) overlays.showMatchOver(m.matchOver.won)
 
-    last = { hp: m.hp, gold: m.gold, eventLogVersion: m.eventLogVersion, matchOver: m.matchOver }
+    last = { hp: m.hp, gold: m.gold, eventLogVersion: m.eventLogVersion, matchOver: m.matchOver, kitId: m.kit.id }
   }
 
   return { ...reticle, ...strip, ...pilot, ...dev, ...actions, ...shop, ...gyro, ...log, ...overlays, render }

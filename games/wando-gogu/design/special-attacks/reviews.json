@@ -1,1 +1,27 @@
-{}
+{
+  "r1-03": {
+    "verdict": "like",
+    "notes": "",
+    "updatedAt": "2026-12-07T14:46:18.395Z"
+  },
+  "r1-02": {
+    "verdict": "like",
+    "notes": "",
+    "updatedAt": "2026-12-07T14:46:58.713Z"
+  },
+  "r1-05": {
+    "verdict": "like",
+    "notes": "",
+    "updatedAt": "2026-12-07T14:47:40.910Z"
+  },
+  "r1-15": {
+    "verdict": "like",
+    "notes": "",
+    "updatedAt": "2026-12-07T14:50:30.715Z"
+  },
+  "r1-18": {
+    "verdict": "like",
+    "notes": "",
+    "updatedAt": "2026-12-07T14:51:15.188Z"
+  }
+}

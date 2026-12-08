@@ -257,7 +257,8 @@ export const ALTITUDE_MAX = 28
 
 // attackRange was 2, then 3.5 — still tight melee. 40 makes mobs a
 // long-range unit instead (further than even a tower's 20), by design.
-export const MOB_STATS = { hp: 55, damage: 9, attackRange: 15, attackIntervalMs: 1000, speed: 4.5 }
+// 2026-12-08: hp raised 55 -> 80 — waves should take real effort to clear.
+export const MOB_STATS = { hp: 80, damage: 9, attackRange: 15, attackIntervalMs: 1000, speed: 4.5 }
 // Minimum center-to-center distance between two mobs — see
 // World._separateMobs. Mobs are a 0.9-wide box, so 0.55 each (1.1
 // total) leaves them just touching rather than visibly overlapping.
@@ -297,13 +298,15 @@ export const MOB_SPAWN_STAGGER_MS = 400
 // Unit's own default (0, instant); towers are the one unit that needs the
 // dodgeable delay, so it lives here on the tower's own stats rather than
 // as something a tree has to specify.
-export const TOWER_STATS = { hp: 1100, damage: 180, attackRange: 30, attackIntervalMs: 1400, aimMs: 600 }
+// 2026-12-08: hp raised again (1100 -> 1600, base 2200 -> 3500) so a
+// push has to be sustained, not a single dive.
+export const TOWER_STATS = { hp: 1600, damage: 180, attackRange: 30, attackIntervalMs: 1400, aimMs: 600 }
 // 2026-11-29: damage raised way past towers (18 -> 350) — the base is the
 // last line of defense, so it should hit far harder than anything in
 // front of it, not softer. Its faster cadence (attackIntervalMs below,
 // vs. the tower's 1400) on top of that makes diving it unsupported a real
 // gamble, not a formality.
-export const BASE_STATS = { hp: 2200, damage: 350, attackRange: 20, attackIntervalMs: 700 }
+export const BASE_STATS = { hp: 3500, damage: 350, attackRange: 20, attackIntervalMs: 700 }
 // The tower nearer a team's own base takes much less damage while the one
 // in front of it (nearer mid, same lane) still stands — can't be sniped/
 // backdoored past an intact front line. See Tower's guardedBy (set in
@@ -385,7 +388,12 @@ export function xpForLevel(level) {
 // that also cuts the cooldown further (see main.js's effectiveXCooldown
 // helpers) — index 0 is unused (an ability at tier 0 can't be used at
 // all, regardless of what multiplier would sit there).
-export const ABILITY_IDS = ['rocket', 'turbo', 'shield']
+// The three special-attack slots (keys 1/2/3). What each slot does depends
+// on the hero's kit (src/specials/): the standard rocket/turbo/shield for
+// bots and an unpicked ship, or the picked ship's own set of 3. Tiers and
+// cooldowns are tracked per slot, so the shop and HUD work for any kit.
+export const SPECIAL_SLOTS = ['slot1', 'slot2', 'slot3']
+export const ABILITY_IDS = SPECIAL_SLOTS
 export const ABILITY_MAX_TIER = 3
 export const ABILITY_TIER_COOLDOWN_MULT = [1, 1, 0.8, 0.6]
 export const ABILITY_POINTS_PER_LEVEL = 1
@@ -397,41 +405,44 @@ export const LEVEL_UP_ATTACK_PER_LEVEL = 1.5
 export const LEVEL_UP_DEFENSE_PER_LEVEL = 0.01
 export const LEVEL_UP_SPEED_PER_LEVEL = 0.15
 
-// 6 module slots: 3 specialized (exactly one cannon/armor/engine at a time)
-// plus 3 generic utility slots. A module occupies exactly one slot of its
-// own type; buying a new one of the same type replaces whatever was there.
-export const MODULE_SLOT = {
-  CANNON: 'cannon',
-  ARMOR: 'armor',
-  ENGINE: 'engine',
-  UTILITY: 'utility',
-  // Not a real slot: one-shot items used up on purchase (never equipped,
-  // can be bought again) — see World.buyModule.
-  CONSUMABLE: 'consumable',
-}
-export const UTILITY_SLOT_COUNT = 3
+// The ship's equipment is one flat list of this many slots: any module
+// fits any slot (the same one can be bought more than once). With every
+// slot full nothing more can be bought until something is sold back, for
+// MODULE_SELL_SHARE of what was paid.
+export const INVENTORY_SIZE = 8
+export const MODULE_SELL_SHARE = 0.5
 
-// Cannon/armor/engine modules feed directly into the same attack/defense/
-// speed stats level-ups do. Utility modules are distinct perks instead of
-// more of the same three stats: faster rocket/turbo cooldowns, more max HP,
-// or bonus gold from kills.
+// Modules feed the same attack/defense/speed stats level-ups do, or give
+// distinct perks: faster cooldowns, more max HP, ability power, bonus gold.
+// `consumable` items are used up on purchase and never take a slot.
+// `maxOwned`: how many copies one ship may carry (MODULE_MAX_OWNED when
+// unset) — the top-tier items are one per ship, smaller ones stack a bit.
+export const MODULE_MAX_OWNED = 3
 export const MODULE_CATALOG = [
-  { id: 'cannon_mk1', name: 'Mk1 Cannon', slot: MODULE_SLOT.CANNON, cost: 150, attack: 8 },
-  { id: 'cannon_mk2', name: 'Mk2 Cannon', slot: MODULE_SLOT.CANNON, cost: 350, attack: 18 },
-  { id: 'armor_mk1', name: 'Plated Hull', slot: MODULE_SLOT.ARMOR, cost: 150, defense: 0.08 },
-  { id: 'armor_mk2', name: 'Reinforced Hull', slot: MODULE_SLOT.ARMOR, cost: 350, defense: 0.16 },
-  { id: 'engine_mk1', name: 'Tuned Thrusters', slot: MODULE_SLOT.ENGINE, cost: 150, speed: 1.5 },
-  { id: 'engine_mk2', name: 'Overdrive Engine', slot: MODULE_SLOT.ENGINE, cost: 350, speed: 3 },
-  { id: 'utility_cooldown', name: 'Cooldown Coil', slot: MODULE_SLOT.UTILITY, cost: 200, cooldownReduction: 0.2 },
-  { id: 'utility_hullpatch', name: 'Hull Patch Kit', slot: MODULE_SLOT.UTILITY, cost: 200, bonusMaxHp: 40 },
-  { id: 'utility_scanner', name: 'Salvage Scanner', slot: MODULE_SLOT.UTILITY, cost: 200, goldGainBonus: 0.25 },
+  { id: 'cannon_mk1', name: 'Mk1 Cannon', cost: 250, attack: 8 },
+  { id: 'cannon_mk2', name: 'Mk2 Cannon', cost: 650, attack: 18, maxOwned: 1 },
+  { id: 'armor_mk1', name: 'Plated Hull', cost: 250, defense: 0.08 },
+  { id: 'armor_mk2', name: 'Reinforced Hull', cost: 650, defense: 0.16, maxOwned: 1 },
+  { id: 'engine_mk1', name: 'Tuned Thrusters', cost: 250, speed: 1.5 },
+  { id: 'engine_mk2', name: 'Overdrive Engine', cost: 650, speed: 3, maxOwned: 1 },
+  // Ability Power (Hero.abilityPower): +X% to every special's damage, and
+  // half that to its radius and duration — see specials/power.js.
+  { id: 'reactor_mk1', name: 'Focus Core', cost: 350, abilityPower: 0.2 },
+  { id: 'reactor_mk2', name: 'Overcharged Core', cost: 800, abilityPower: 0.45, maxOwned: 1 },
+  { id: 'utility_capacitor', name: 'Capacitor Bank', cost: 300, abilityPower: 0.15 },
+  // Max health, small to large.
+  { id: 'utility_hullpatch', name: 'Hull Patch Kit', cost: 300, bonusMaxHp: 40 },
+  { id: 'hp_composite', name: 'Composite Plating', cost: 500, bonusMaxHp: 90 },
+  { id: 'hp_bulkhead', name: 'Bastion Bulkhead', cost: 950, bonusMaxHp: 180, maxOwned: 1 },
+  { id: 'utility_cooldown', name: 'Cooldown Coil', cost: 400, cooldownReduction: 0.2, maxOwned: 1 },
+  { id: 'utility_scanner', name: 'Salvage Scanner', cost: 350, goldGainBonus: 0.25, maxOwned: 1 },
   // Claws back some of the fire rate WANDO_ATTACK_INTERVAL_MS gave up as
   // the starting baseline — see Hero.recomputeStats.
-  { id: 'utility_rapidfire', name: 'Rapid Loader', slot: MODULE_SLOT.UTILITY, cost: 200, fireRateReduction: 0.4 },
+  { id: 'utility_rapidfire', name: 'Rapid Loader', cost: 400, fireRateReduction: 0.4, maxOwned: 1 },
   // Consumable: grants `xp` instantly on purchase (World.addXp, so it can
   // level her up on the spot). Gold-for-XP at a worse rate than fighting —
   // a tower kill pays 300g AND 400 XP.
-  { id: 'tome_xp', name: 'Tome of Experience', slot: MODULE_SLOT.CONSUMABLE, cost: 200, xp: 250 },
+  { id: 'tome_xp', name: 'Tome of Experience', consumable: true, cost: 300, xp: 250 },
 ]
 
 // Threat Scanner — a default feature of every aircraft, not a shop module:
@@ -441,6 +452,16 @@ export const SCANNER_RANGE = 140
 
 // How close to her own base the player needs to be for the shop to open.
 export const SHOP_RADIUS = 22
+
+// Ability Power: a hero's bonus to its special attacks and role ability
+// (0.3 = +30%). Damage, shield HP and other "amounts" scale by the full
+// 1 + AP; radii and durations by this share of it, so areas don't balloon.
+export const ABILITY_POWER_RADIUS_SHARE = 0.5
+export const ABILITY_POWER_DURATION_SHARE = 0.5
+
+// Inside that same dome a living hero is repaired gradually: this share of
+// max HP per second (0.04 → empty to full in 25 s). Bots get it too.
+export const BASE_REPAIR_PER_SEC = 0.04
 
 // Assist rewards: when an enemy mob or tower is destroyed by someone else
 // (an ally mob/tower) while the player is alive within NEARBY_KILL_RADIUS

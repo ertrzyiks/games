@@ -1,5 +1,6 @@
-// Bottom action buttons: role ability, fire (auto-fire toggle) and the
-// rocket/turbo/shield specials with cooldown wipes, locks and tier pips.
+// Bottom action buttons: role ability, fire (auto-fire toggle) and the 3
+// special slots (the hero's kit) with cooldown wipes, locks, tier pips and
+// a small per-slot readout.
 
 export function createActionBar(root) {
   const abilityBtn = document.createElement('button')
@@ -27,7 +28,7 @@ export function createActionBar(root) {
   fireBtn.appendChild(autoTag)
   root.appendChild(fireBtn)
 
-  // Special-action buttons (rocket, turbo): icon + a dedicated cooldown
+  // Special-action buttons: icon + a dedicated cooldown
   // overlay layer (not the button's own background, so the icon stays put
   // and legible underneath a clock-wipe mask) + a key-shortcut badge. The
   // badge sits partially outside the button's own box (negative offset), so
@@ -77,10 +78,31 @@ export function createActionBar(root) {
       `letter-spacing:1px;color:${borderColor};text-shadow:0 0 2px #000;white-space:nowrap`
     btn.appendChild(tierPips)
 
+    // A small readout under the icon (Bastion's charge, Missile Boat's
+    // lock count...) — see setBadge.
+    const badge = document.createElement('span')
+    badge.style.cssText =
+      'position:absolute;top:-6px;left:-8px;min-width:18px;padding:0 5px;border-radius:9px;' +
+      'background:#0b1018;border:1px solid currentColor;font-size:11px;font-weight:bold;line-height:16px;' +
+      'text-align:center;display:none;box-shadow:0 0 2px #000'
+    btn.appendChild(badge)
+
     specialActionsRow.appendChild(btn)
 
     return {
       button: btn,
+      setInfo({ icon: newIcon, color, name }) {
+        iconEl.textContent = newIcon
+        btn.style.borderColor = color
+        label.style.background = color
+        tierPips.style.color = color
+        badge.style.color = color
+        btn.title = name
+      },
+      setBadge(text) {
+        badge.style.display = text ? 'block' : 'none'
+        if (text) badge.textContent = text
+      },
       setCooldown(frac) {
         const pct = Math.round(frac * 100)
         mask.style.background = `conic-gradient(rgba(0,0,0,0.78) ${pct}%, transparent ${pct}%)`
@@ -102,37 +124,14 @@ export function createActionBar(root) {
     }
   }
 
-  // Rocket — fires forward like the gun (see ai.js's fireRocket) rather
-  // than the original straight-down bomb, which fell behind Wando as she
-  // kept flying and was never actually seen.
-  const rocket = makeActionButton({
-    icon: '\u{1F680}',
-    borderColor: '#ffa03c',
-    keyLabel: '1',
-  })
-
-  // Turbo — a temporary speed boost, the other special action.
-  const turbo = makeActionButton({
-    icon: '⚡',
-    borderColor: '#7cffb2',
-    keyLabel: '2',
-  })
-
-  // Shield — the third special action: a temporary damage-reduction buff
-  // (see ai.js's activateShield). Key '3' only (no letter mirror like
-  // turbo's 't') — main.js explains why in its keydown handler.
-  const shield = makeActionButton({
-    icon: '🛡',
-    borderColor: '#cfd8ff',
-    keyLabel: '3',
-  })
+  // One button per special slot (keys 1/2/3). What each does depends on
+  // the hero's kit (src/specials/) — setKit restyles them when it changes.
+  const slots = ['1', '2', '3'].map((keyLabel) => makeActionButton({ icon: '', borderColor: '#5ad1ff', keyLabel }))
 
   return {
     abilityButton: abilityBtn,
     fireButton: fireBtn,
-    rocketButton: rocket.button,
-    turboButton: turbo.button,
-    shieldButton: shield.button,
+    specialButtons: slots.map((slot) => slot.button),
     setAbilityCooldown(frac) {
       // frac: 1 = just used (fully on cooldown), 0 = ready.
       const pct = Math.round(frac * 100)
@@ -147,31 +146,24 @@ export function createActionBar(root) {
       const pct = Math.round(frac * 100)
       fireBtn.style.background = `conic-gradient(rgba(0,0,0,0.75) ${pct}%, #1a2230 ${pct}%)`
     },
-    // frac: 1 = just used (fully masked/dimmed), 0 = ready.
-    setRocketCooldown(frac) {
-      rocket.setCooldown(frac)
+    // kit = the view model's kit: { id, abilities: [{ icon, color, name }] }.
+    setKit(kit) {
+      kit.abilities.forEach((a, i) => slots[i].setInfo(a))
     },
-    setTurboCooldown(frac) {
-      turbo.setCooldown(frac)
+    // Per slot: frac 1 = just used (fully masked/dimmed), 0 = ready.
+    setSpecialCooldowns(fracs) {
+      fracs.forEach((frac, i) => slots[i].setCooldown(frac))
     },
-    setShieldCooldown(frac) {
-      shield.setCooldown(frac)
+    setSpecialLocked(locked) {
+      locked.forEach((l, i) => slots[i].setLocked(l))
     },
-    setRocketLocked(locked) {
-      rocket.setLocked(locked)
+    setSpecialBadges(badges) {
+      badges.forEach((text, i) => slots[i].setBadge(text))
     },
-    setTurboLocked(locked) {
-      turbo.setLocked(locked)
-    },
-    setShieldLocked(locked) {
-      shield.setLocked(locked)
-    },
-    // tiers = loadout.abilityTiers ({ rocket, turbo, shield }, each 0-
+    // tiers = loadout.abilityTiers ({ slot1, slot2, slot3 }, each 0-
     // ABILITY_MAX_TIER) — updates every action button's pip row at once.
     setAbilityTiers(tiers, maxTier) {
-      rocket.setTier(tiers.rocket, maxTier)
-      turbo.setTier(tiers.turbo, maxTier)
-      shield.setTier(tiers.shield, maxTier)
+      slots.forEach((slot, i) => slot.setTier(tiers[`slot${i + 1}`], maxTier))
     },
   }
 }

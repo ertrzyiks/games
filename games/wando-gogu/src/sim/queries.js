@@ -11,7 +11,13 @@
 //   hpBelowPct    only candidates at or below this % of their max HP
 //                 ('100' = no filter).
 // Ties go to the candidate seen last.
+//
+// A taunted unit (`unit.tauntedBy`, set by Hardlight Bastion's Challenge
+// Pylon — specials/bastion.js) gets its taunter whenever it's in range,
+// whatever the filters ask for.
 export function nearestEnemyInRadius(candidates, unit, radius, unitType, attackingKind, hpBelowPct) {
+  const taunter = unit.tauntedBy
+  if (taunter && taunter.alive && taunter.team !== unit.team && unit.distanceTo(taunter) <= radius) return taunter
   let nearest = null
   let nearestDist = radius
   const hpLimit = hpBelowPct && hpBelowPct !== '100' ? Number(hpBelowPct) : null

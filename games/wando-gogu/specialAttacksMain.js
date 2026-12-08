@@ -124,6 +124,18 @@ function comboHtml(set, combo, signature = false) {
   return `<div class="combo"><span class="combo-icons">${esc(icons)}</span><div><span class="combo-name">${esc(combo.name)}.</span> ${esc(combo.effect)}</div></div>`
 }
 
+// Later rounds refine earlier sets: show which ones and what changed.
+function lineageHtml(set) {
+  if (!set.parents?.length) return ''
+  const parents = set.parents
+    .map((id) => data.sets.find((s) => s.id === id))
+    .filter(Boolean)
+    .map((p) => `<span class="parent">#${String(p.number).padStart(2, '0')} ${esc(p.name)}</span>`)
+    .join(' + ')
+  const changes = set.changes?.length ? `<ul>${set.changes.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : ''
+  return `<div class="lineage"><b>Builds on</b> ${parents}${changes}</div>`
+}
+
 function setCard(set) {
   const review = reviewOf(set.id)
   const ship = SHIPS[set.ship] ?? SHIPS.any
@@ -139,6 +151,7 @@ function setCard(set) {
       </div>
     </div>
     <p class="tagline">${esc(set.tagline)}</p>
+    ${lineageHtml(set)}
     <p class="playstyle">${esc(set.playstyle)}</p>
     <div class="loop"><b>Loop:</b> ${esc(set.loop)}</div>
     <div class="abilities">${set.abilities.map(abilityHtml).join('')}</div>

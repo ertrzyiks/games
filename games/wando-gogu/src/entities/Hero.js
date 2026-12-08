@@ -32,6 +32,8 @@ import {
 import { createPlayerShipMesh } from '../visuals.js'
 import { attachHealthBar } from '../healthbar.js'
 import { Loadout } from '../sim/Loadout.js'
+import { apDamage, apRadius } from '../specials/power.js'
+import { createKit } from '../specials/index.js'
 
 const _forward = new THREE.Vector3() // flyForward's scratch
 
@@ -109,12 +111,18 @@ export class Hero extends Unit {
     this.spawnPoint = new THREE.Vector3(spawnX, mesh.position.y, spawnZ)
     this.ability = HERO_ABILITY[role]
     this.lastAbilityAt = -Infinity
-    // Only meaningful for the player's hero (see ai.js's fireRocket/
-    // activateTurbo/activateShield).
-    this.lastRocketAt = -Infinity
-    this.lastTurboAt = -Infinity
+    // The 3 special attacks (keys 1/2/3): the standard rocket/turbo/shield
+    // until applyShipArchetype swaps in the picked ship's own kit (see
+    // src/specials/). Cooldowns are per slot — Simulation.useSpecial.
+    this.kit = createKit('standard', this)
+    this.lastSpecialAt = { slot1: -Infinity, slot2: -Infinity, slot3: -Infinity }
     this.turboUntil = 0
-    this.lastShieldAt = -Infinity
+    // A kit-driven burst of motion that replaces normal forward flight
+    // until `until`: { dir, speed, until } — Lancer's lance pass and flip
+    // kick, Missile Boat's flare kick. See flyForward.
+    this.dash = null
+    // A temporary speed multiplier from a kit (e.g. Rearward Scatter).
+    this.speedBoost = { mult: 1, until: 0 }
     this.deadUntil = 0
     // Set by ai.js's bounceOffCollision when she rams something — briefly
     // locks out the gun/rocket (not turbo, not the role ability) until this
@@ -172,8 +180,13 @@ export class Hero extends Unit {
     }
     this.pitch = clamp(this.pitch + this.steer.y * STEER_TURN_RATE * dt, -PITCH_LIMIT, PITCH_LIMIT)
 
-    const speed = now < this.turboUntil ? this.speed * TURBO_SPEED_MULTIPLIER : this.speed
-    this.position.addScaledVector(this.getForwardVector(_forward), speed * dt)
+    if (this.isDashing(now)) {
+      this.position.addScaledVector(this.dash.dir, this.dash.speed * dt)
+    } else {
+      let speed = now < this.turboUntil ? this.speed * TURBO_SPEED_MULTIPLIER : this.speed
+      if (now < this.speedBoost.until) speed *= this.speedBoost.mult
+      this.position.addScaledVector(this.getForwardVector(_forward), speed * dt)
+    }
 
     const clampX = ARENA_HALF_WIDTH // the whole 3-lane playfield
     const clampZ = LANE_HALF * 1.1
@@ -181,6 +194,15 @@ export class Hero extends Unit {
     this.position.y = clamp(this.position.y, ALTITUDE_MIN, ALTITUDE_MAX)
     this.position.z = clamp(this.position.z, -clampZ, clampZ)
     this.faceForward()
+  }
+
+  isDashing(now) {
+    return !!this.dash && now < this.dash.until
+  }
+
+  // Unit.takeDamage's hook — the kit can reduce or bank incoming damage.
+  modifyIncomingDamage(amount, attacker, now) {
+    return this.kit.modifyIncomingDamage ? this.kit.modifyIncomingDamage(amount, attacker, now) : amount
   }
 
   get level() {
@@ -199,6 +221,8 @@ export class Hero extends Unit {
     const arch = SHIP_ARCHETYPES[familyId]
     if (!arch) return
     this.shipArchetype = arch
+    this.kit.dispose?.()
+    this.kit = createKit(familyId, this)
     this.recomputeStats()
   }
 
@@ -218,6 +242,7 @@ export class Hero extends Unit {
     let cooldownReduction = 0
     let goldGainBonus = 0
     let fireRateReduction = 0
+    let abilityPower = 0
 
     // Level-only values, before module bonuses — the HUD's stats panel
     // shows "base + bonus".
@@ -227,6 +252,7 @@ export class Hero extends Unit {
       speed,
       attackIntervalMs: base.attackIntervalMs,
       maxHp: this.baseMaxHp,
+      abilityPower: 0,
     }
 
     for (const mod of this.loadout.equippedList()) {
@@ -237,6 +263,7 @@ export class Hero extends Unit {
       cooldownReduction += mod.cooldownReduction || 0
       goldGainBonus += mod.goldGainBonus || 0
       fireRateReduction += mod.fireRateReduction || 0
+      abilityPower += mod.abilityPower || 0
     }
 
     this.damage = attack
@@ -245,6 +272,8 @@ export class Hero extends Unit {
     this.attackRange = base.attackRange
     this.cooldownReduction = Math.min(0.75, cooldownReduction)
     this.goldGainBonus = goldGainBonus
+    // +X% to every special (see specials/power.js).
+    this.abilityPower = abilityPower
     // Cap so a stacked bonus can never shrink the interval anywhere near 0.
     this.attackIntervalMs = base.attackIntervalMs * (1 - Math.min(0.75, fireRateReduction))
 
@@ -264,28 +293,29 @@ export class Hero extends Unit {
 
   useAbility(target, world, now) {
     this.lastAbilityAt = now
+    const power = apDamage(this)
     switch (this.role) {
       case HERO_ROLES.VANGUARD:
-        this.shield += 30
+        this.shield += 30 * power
         break
       case HERO_ROLES.SENTINEL:
-        this.shield += this.ability.shieldAmount
+        this.shield += this.ability.shieldAmount * power
         break
       case HERO_ROLES.MARKSMAN:
         // A faster, harder-hitting aimed shot — a real projectile like
         // every other ranged attack, so it can miss (see projectiles.js).
-        if (target) fireBotShot(this, target, world, now, { damage: this.ability.damage, speedMult: 1.4 })
+        if (target) fireBotShot(this, target, world, now, { damage: this.ability.damage * power, speedMult: 1.4 })
         break
       case HERO_ROLES.MYSTIC: {
-        const nearby = world.unitsInRadius(this.position, this.ability.radius, otherTeam(this.team))
-        nearby.forEach((u) => u.takeDamage(this.ability.damage, this, now))
+        const nearby = world.unitsInRadius(this.position, this.ability.radius * apRadius(this), otherTeam(this.team))
+        nearby.forEach((u) => u.takeDamage(this.ability.damage * power, this, now))
         break
       }
       case HERO_ROLES.SKIRMISHER:
         if (target) {
           this.position.x = target.position.x
           this.position.z = target.position.z
-          target.takeDamage(this.ability.bonusDamage, this, now)
+          target.takeDamage(this.ability.bonusDamage * power, this, now)
         }
         break
       default:
@@ -319,7 +349,10 @@ export class Hero extends Unit {
     this.yaw = this.team === TEAM.ALLY ? 0 : Math.PI
     this.pitch = 0
     this.turboUntil = 0
+    this.dash = null
+    this.speedBoost = { mult: 1, until: 0 }
     this.damageReductionUntil = 0
+    this.kit.onRespawn?.(now)
     this.actionLockedUntil = 0
     this.lastAttackAt = now
     this.lastAbilityAt = now
