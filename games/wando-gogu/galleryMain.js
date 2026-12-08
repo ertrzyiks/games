@@ -9,6 +9,7 @@ import * as wedge from './src/models/wedge.js'
 import * as spidr from './src/models/spidr.js'
 import * as brute from './src/models/brute.js'
 import { NEW_SHIPS } from './src/models/ships/index.js'
+import { SHIP_CHOICES } from './src/visuals.js'
 
 // Dev-only preview page for unit model families (see src/models/). Not
 // part of the game build — like editor.html, it's only served by the dev
@@ -22,13 +23,14 @@ import { NEW_SHIPS } from './src/models/ships/index.js'
 const FAMILIES = [armor, sleek, drone, wedge, spidr, brute]
 let modelAssignments = {}
 
-// Hero ship models (src/models/ships/) — fighter-only, not wired into the
-// ship picker yet. Shown in their own row below the family rows (plain
-// gallery.html only, not the editor's embed), with any escort drone a ship
-// exports (wingman's `hornet`) right after it, in the same row so its size
-// relative to the ships is true.
+// Hero ship models (src/models/ships/) — fighter-only. Shown in the
+// Fighter row after the families (also in the editor's embed), with any
+// escort drone a ship exports (wingman's `hornet`) right after it, in the
+// same row so its size relative to the ships is true. A ship already in
+// the start-of-match picker is tagged SHIP CHOICE, the rest by archetype.
+const PICKER_FIGHTERS = new Set(SHIP_CHOICES.map((c) => c.fighter))
 const HERO_MODELS = NEW_SHIPS.flatMap((s) => [
-  { key: s.id, name: s.name, tag: s.archetype, blurb: s.shipBlurb, build: s.fighter },
+  { key: s.id, name: s.name, tag: PICKER_FIGHTERS.has(s.fighter) ? 'ship choice' : s.archetype, blurb: s.shipBlurb, build: s.fighter },
   ...(s.hornet
     ? [{ key: `${s.id}-hornet`, name: `${s.name} — Hornet`, tag: 'escort drone', blurb: 'Escort drone that flies in formation beside the carrier.', build: s.hornet }]
     : []),
@@ -36,7 +38,7 @@ const HERO_MODELS = NEW_SHIPS.flatMap((s) => [
 
 const ALL_UNIT_TYPES = [
   { key: 'mob', label: 'Mob', note: 'lane unit, waves of 10' },
-  { key: 'fighter', label: 'Fighter', note: 'player + enemy ace' },
+  { key: 'fighter', label: 'Fighter', note: 'player + enemy ace, then the hero ships' },
   { key: 'tower', label: 'Tower', note: '2 per side' },
   { key: 'base', label: 'Base', note: '1 per side' },
 ]
@@ -121,21 +123,12 @@ for (const type of UNIT_TYPES) {
     card.querySelector('.iterate-btn').addEventListener('click', () => openIteratePrompt(f, type))
     row.appendChild(card)
   }
+  if (type.key === 'fighter') appendHeroCards(row)
   section.appendChild(row)
   rowsEl.appendChild(section)
 }
 
-if (!isEmbed) {
-  const section = document.createElement('section')
-  section.dataset.type = 'heroes'
-  const h2 = document.createElement('h2')
-  h2.textContent = 'Hero ships '
-  const small = document.createElement('small')
-  small.textContent = '— new fighter models, not in the ship picker yet'
-  h2.appendChild(small)
-  section.appendChild(h2)
-  const row = document.createElement('div')
-  row.className = 'row'
+function appendHeroCards(row) {
   for (const h of HERO_MODELS) {
     const card = document.createElement('div')
     card.className = 'card'
@@ -146,8 +139,6 @@ if (!isEmbed) {
     card.querySelector('.blurb').textContent = h.blurb
     row.appendChild(card)
   }
-  section.appendChild(row)
-  rowsEl.appendChild(section)
 }
 
 // Updates every card's "IN GAME"/"SHIP CHOICE"/"PROTOTYPE" tag and "Use
@@ -217,15 +208,12 @@ function buildModels() {
       const card = document.querySelector(`.card[data-family="${f.id}"][data-type="${type.key}"]`)
       rowCards.push(placeModel(f[type.key](state.team), card))
     }
+    if (type.key === 'fighter') {
+      for (const h of HERO_MODELS) {
+        rowCards.push(placeModel(h.build(state.team), document.querySelector(`.card[data-hero="${h.key}"]`)))
+      }
+    }
     addRow(rowCards)
-  }
-  if (!isEmbed) {
-    addRow(
-      HERO_MODELS.map((h) => {
-        const card = document.querySelector(`.card[data-hero="${h.key}"]`)
-        return placeModel(h.build(state.team), card)
-      }),
-    )
   }
 }
 
