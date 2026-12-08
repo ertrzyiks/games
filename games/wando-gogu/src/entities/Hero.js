@@ -183,9 +183,7 @@ export class Hero extends Unit {
     if (this.isDashing(now)) {
       this.position.addScaledVector(this.dash.dir, this.dash.speed * dt)
     } else {
-      let speed = now < this.turboUntil ? this.speed * TURBO_SPEED_MULTIPLIER : this.speed
-      if (now < this.speedBoost.until) speed *= this.speedBoost.mult
-      this.position.addScaledVector(this.getForwardVector(_forward), speed * dt)
+      this.position.addScaledVector(this.getForwardVector(_forward), this.currentSpeed(now) * dt)
     }
 
     const clampX = ARENA_HALF_WIDTH // the whole 3-lane playfield
@@ -194,6 +192,14 @@ export class Hero extends Unit {
     this.position.y = clamp(this.position.y, ALTITUDE_MIN, ALTITUDE_MAX)
     this.position.z = clamp(this.position.z, -clampZ, clampZ)
     this.faceForward()
+  }
+
+  // Cruise speed right now (u/s): base speed (archetype, levels, engine
+  // modules) times any active turbo / speed boost. Dashes are separate.
+  currentSpeed(now) {
+    let speed = now < this.turboUntil ? this.speed * TURBO_SPEED_MULTIPLIER : this.speed
+    if (now < this.speedBoost.until) speed *= this.speedBoost.mult
+    return speed
   }
 
   isDashing(now) {
