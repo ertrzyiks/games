@@ -26,9 +26,10 @@ export function createReticle(root) {
   // Lead indicator (game/targeting.js's computeLeadIndicator): a small ring where to
   // aim so a bolt meets the nearest moving enemy, tethered to that enemy by
   // a faint line. Hollow while the crosshair is off the lead, filled once a
-  // shot fired now would connect. Deliberately small and dim so it reads as
-  // a hint, not a lock-on.
+  // shot fired now would connect. Small and dim as a plain hint; red, bigger
+  // and with a solid tether while game/lockOn.js holds a lock on that hero.
   const LEAD_COLOR = '#7dffb0'
+  const LOCK_COLOR = '#ff3b3b'
   const leadLayer = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
   leadLayer.setAttribute('style', 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;display:none')
   leadLayer.innerHTML =
@@ -137,7 +138,7 @@ export function createReticle(root) {
       }
       for (let i = marks.length; i < scannerPool.length; i++) scannerPool[i].style.display = 'none'
     },
-    // lead: { tx, ty, lx, ly, onTarget } in CSS px (target center, lead
+    // lead: { tx, ty, lx, ly, onTarget, locked } in CSS px (target center, lead
     // point), or null to hide.
     setLeadIndicator(lead) {
       if (!lead) {
@@ -151,7 +152,12 @@ export function createReticle(root) {
       leadTether.setAttribute('y2', lead.ly)
       leadPip.setAttribute('cx', lead.lx)
       leadPip.setAttribute('cy', lead.ly)
-      leadPip.setAttribute('fill', lead.onTarget ? LEAD_COLOR : 'none')
+      const color = lead.locked ? LOCK_COLOR : LEAD_COLOR
+      leadPip.setAttribute('stroke', color)
+      leadPip.setAttribute('r', lead.locked ? 9 : 6)
+      leadTether.setAttribute('stroke', color)
+      leadTether.setAttribute('stroke-dasharray', lead.locked ? 'none' : '3 3')
+      leadPip.setAttribute('fill', lead.onTarget ? color : 'none')
       leadPip.setAttribute('fill-opacity', lead.onTarget ? '0.55' : '0')
     },
     showHitMarker() {

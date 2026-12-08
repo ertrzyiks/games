@@ -15,7 +15,8 @@ const _scanCamDir = new THREE.Vector3()
 const _scanProj = new THREE.Vector3()
 const _scanToUnit = new THREE.Vector3()
 const SCANNER_COLOR = '#ff9a2e'
-export function computeScannerMarks(world, wando, camera) {
+const LOCKED_COLOR = '#ff3b3b' // the hero game/lockOn.js is locked onto
+export function computeScannerMarks(world, wando, camera, locked = null) {
   if (!wando.alive) return []
   const w = window.innerWidth
   const h = window.innerHeight
@@ -39,8 +40,8 @@ export function computeScannerMarks(world, wando, camera) {
       x: (_scanProj.x * 0.5 + 0.5) * w,
       y: (-_scanProj.y * 0.5 + 0.5) * h,
       size,
-      color: SCANNER_COLOR,
-      label: `${unit.aiTreeKey === 'ace' ? 'ACE ' : ''}${Math.round(pos.distanceTo(wando.position))}m`,
+      color: unit === locked ? LOCKED_COLOR : SCANNER_COLOR,
+      label: `${unit === locked ? 'LOCK ' : ''}${unit.aiTreeKey === 'ace' ? 'ACE ' : ''}${Math.round(pos.distanceTo(wando.position))}m`,
     })
   }
   return marks
@@ -65,7 +66,9 @@ const _leadCenter = new THREE.Vector3()
 const _leadTmp = new THREE.Vector3()
 const _leadProjA = new THREE.Vector3()
 const _leadProjB = new THREE.Vector3()
-export function computeLeadIndicator(world, wando, camera) {
+// While game/lockOn.js holds a lock, the indicator always shows that
+// target (flagged `locked`), whatever else is nearer the crosshair.
+export function computeLeadIndicator(world, wando, camera, locked = null) {
   if (!wando.alive) return null
   const w = window.innerWidth
   const h = window.innerHeight
@@ -76,9 +79,9 @@ export function computeLeadIndicator(world, wando, camera) {
   _leadFrom.copy(camera.position).addScaledVector(_leadAim, Math.max(0, depth))
   const speed = PROJECTILE.player.speed
   let best = null
-  for (const unit of world.allAlive()) {
+  for (const unit of locked?.alive ? [locked] : world.allAlive()) {
     if (unit.team !== TEAM.ENEMY || (unit.kind !== 'hero' && unit.kind !== 'mob')) continue
-    if (!unit.velocity || unit.velocity.length() < LEAD_MIN_SPEED) continue
+    if (unit !== locked && (!unit.velocity || unit.velocity.length() < LEAD_MIN_SPEED)) continue
     hitCenterOf(unit, _leadCenter)
     if (_leadCenter.distanceTo(_leadFrom) > wando.attackRange) continue
     leadPoint(_leadFrom, unit, speed, _leadPt)
@@ -87,7 +90,7 @@ export function computeLeadIndicator(world, wando, camera) {
     const lx = (_leadProjB.x * 0.5 + 0.5) * w
     const ly = (-_leadProjB.y * 0.5 + 0.5) * h
     const offPx = Math.hypot(lx - w / 2, ly - h / 2)
-    if (offPx > maxPx || (best && offPx >= best.offPx)) continue
+    if ((offPx > maxPx && unit !== locked) || (best && offPx >= best.offPx)) continue
     _leadProjA.copy(_leadCenter).project(camera)
     // Distance from the lead point to the crosshair line, vs. the target's
     // hit radius — "would a shot fired right now connect?"
@@ -99,7 +102,8 @@ export function computeLeadIndicator(world, wando, camera) {
       ty: (-_leadProjA.y * 0.5 + 0.5) * h,
       lx,
       ly,
-      onTarget: along > 0 && lateral <= effectiveHitRadius(unit),
+      onTarget: along > 0 && lateral <= effectiveHitRadius(unit) + PROJECTILE.player.radius,
+      locked: unit === locked,
     }
   }
   return best

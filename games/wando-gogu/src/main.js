@@ -18,6 +18,7 @@ import { createPilotCamera } from './game/pilotCamera.js'
 import { createPlayerControls } from './game/playerControls.js'
 import { createAiDebugMode } from './game/aiDebugMode.js'
 import { computeScannerMarks, computeLeadIndicator } from './game/targeting.js'
+import { createLockOn } from './game/lockOn.js'
 import {
   TEAM,
   BASE_Z,
@@ -105,6 +106,9 @@ const aiDebug = createAiDebugMode({ world, hero: wando, hud, camera, canvas: ren
 // The player holds still while the shop panel or the AI debug view is up.
 const isFrozen = () => hud.isShopOpen() || aiDebug.active
 const controls = createPlayerControls({ world, hero: wando, hud, camera, isFrozen })
+// Enemy-hero lock-on: steers the ship to hold the crosshair on a locked
+// hero's lead point until it out-turns her or the player steers away hard.
+const lockOn = createLockOn({ world, hero: wando, camera })
 hud.restartButton.addEventListener('pointerdown', () => window.location.reload())
 
 // Start of match: the player picks her ship (see shipPicker.js). Until she
@@ -143,7 +147,7 @@ function animate() {
     return
   }
 
-  wando.steer = steering.getSteer()
+  wando.steer = isFrozen() ? steering.getSteer() : lockOn.update(steering.getSteer(), now)
   controls.update(now, showHitMarker)
   if (!world.matchOver) world.update(dt, now, { playerFrozen: isFrozen() })
   aiDebug.update()
@@ -154,8 +158,8 @@ function animate() {
     ...buildHudModel(world, wando, now),
     crosshairVisible: !crashed,
     respawnSeconds: pilotCamera.respawnSeconds(now),
-    scannerMarks: crashed ? [] : computeScannerMarks(world, wando, camera),
-    lead: crashed ? null : computeLeadIndicator(world, wando, camera),
+    scannerMarks: crashed ? [] : computeScannerMarks(world, wando, camera, lockOn.target),
+    lead: crashed ? null : computeLeadIndicator(world, wando, camera, lockOn.target),
   })
   updateHealthBars(world.allAlive(), camera) // units without a bar are skipped
   // The dome glows green and pulses while it's repairing the player.

@@ -7,6 +7,7 @@ import {
   HIT_SPHERE,
   BOT_AIM,
   TARGET_VELOCITY_SMOOTHING,
+  SPLASH,
 } from './config.js'
 import { terrainHeightAt } from './terrain.js'
 
@@ -76,6 +77,8 @@ export function createProjectileSystem(world) {
       onHit: spec.onHit,
       onImpact: spec.onImpact,
       homing: spec.homing ?? null,
+      // Hero bolts splash ground units/buildings — see config.js's SPLASH.
+      splash: spec.splash !== undefined ? spec.splash : (spec.kind ?? 'bolt') === 'bolt' && SPLASH.shooters.includes(spec.owner.kind) ? SPLASH : null,
       // Where the bolt is *drawn* from at launch (e.g. the player's wingtip
       // vs. the camera-aligned line it actually flies along) — effects.js
       // eases this offset away over the first moments of flight.
@@ -120,7 +123,20 @@ export function createProjectileSystem(world) {
       if (p.damage > 0) target.takeDamage(p.damage, p.owner, p.now)
       p.onHit?.(target, point, p.now)
     }
+    if (p.splash && p.damage > 0) applySplash(p, point, target)
     p.onImpact?.(point, target, p.now)
+  }
+
+  function applySplash(p, point, directTarget) {
+    const { radius, fraction, kinds } = p.splash
+    // Copied: candidatesNear reuses one array, and a kill below can query again.
+    const near = [...world.candidatesNear(point.x, point.z, radius + MAX_HIT_REACH)]
+    for (let k = 0; k < near.length; k++) {
+      const u = near[k]
+      if (u === directTarget || u.team === p.team || !u.alive || !kinds.includes(u.kind)) continue
+      const gap = hitCenterOf(u, _center).distanceTo(point) - effectiveHitRadius(u)
+      if (gap <= radius) u.takeDamage(p.damage * fraction, p.owner, p.now)
+    }
   }
 
   // Turns a homing projectile's velocity toward its target's hit center,

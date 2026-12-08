@@ -126,13 +126,45 @@ export const PITCH_LIMIT = 0.6 // radians, ~34 degrees either way
 // 2026-12-07: replaced FIRE_RAY_TOLERANCE/FIRE_RAY_SPREAD (a widening,
 // near-hitscan forward ray that landed on whatever was roughly in front).
 export const PROJECTILE = {
-  player: { speed: 80, radius: 0.12 },
+  // 2026-12-08: more forgiving for the player — a fatter bolt (0.12 -> 0.6,
+  // so a near-miss still clips the hull) that's faster (80 -> 110, so less
+  // lead is needed). Bots keep thin bolts.
+  player: { speed: 110, radius: 0.6 },
   hero: { speed: 55, radius: 0.12 },
   mob: { speed: 32, radius: 0.12 },
   tower: { speed: 48, radius: 0.3 },
   base: { speed: 55, radius: 0.4 },
 }
 export const PROJECTILE_RANGE_MULT = 1.5
+
+// Splash: a hero's bolt (the player's and bot heroes') also damages ground
+// units and buildings near wherever it lands — a direct hit, a hit on
+// something else, or the ground — for `fraction` of its damage, to every
+// enemy of `kinds` whose hit sphere is within `radius` of the impact point
+// (the directly-hit unit only takes the full hit, not both). Strafing a
+// mob wave or a tower doesn't need pin-point aim; heroes in the air still
+// do. See projectiles.js's applySplash.
+export const SPLASH = { radius: 3, fraction: 0.5, kinds: ['mob', 'tower', 'base'], shooters: ['hero'] }
+
+// Player lock-on against enemy heroes (game/lockOn.js). When the lead point
+// of an enemy hero in gun range comes within `acquireDeg` of the crosshair,
+// the ship steers itself to keep the crosshair on that lead point
+// (`gain` = steer per radian of error, like ai.js's steerToward). The lock
+// drops when it can't be held — the lead point drifts more than
+// `breakDeg` off the nose (the target out-turned the ship's turn rate or
+// pitch limit), the target dies or leaves range × `rangeMult` — or when
+// the player pushes the stick at least `breakSteer` (0..1) for
+// `breakHoldMs`; smaller stick input just nudges the locked aim. After a
+// player-broken lock, that same target can't re-lock for `relockMs`.
+export const LOCK_ON = {
+  acquireDeg: 7,
+  breakDeg: 30,
+  rangeMult: 1.1,
+  gain: 3,
+  breakSteer: 0.6,
+  breakHoldMs: 180,
+  relockMs: 1500,
+}
 // Each kind's hit sphere — gameplay data, deliberately not measured from
 // the 3D model, so swapping or restyling a model (gallery.html, the ship
 // picker) never changes how hard a unit is to hit. `radius` is the sphere
