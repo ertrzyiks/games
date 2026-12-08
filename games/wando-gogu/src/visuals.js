@@ -8,6 +8,7 @@ import * as drone from './models/drone.js'
 import * as wedge from './models/wedge.js'
 import * as spidr from './models/spidr.js'
 import * as brute from './models/brute.js'
+import * as wingmanShip from './models/ships/wingman.js'
 import modelAssignments from './modelAssignments.json' with { type: 'json' }
 
 // Unit meshes come from the active model theme (src/models/*). Each family
@@ -42,7 +43,15 @@ export function reloadModelAssignments(fresh) {
 // shipPicker.js) — her own choice always overrides modelAssignments's
 // 'fighter' entry, which only governs the *default* (her ship before she
 // picks, and every enemy-team hero, which never gets a choice at all).
-export const SHIP_CHOICES = [armor, sleek, drone]
+// Wingman Hornets' carrier (specials/wingman.js), on the Hornet Carrier
+// model; the picker blurb describes how it plays rather than how it looks.
+const wingman = {
+  id: 'wingman',
+  name: 'Wingman Carrier',
+  shipBlurb: 'Escort leader — flies with a wing of four hornet drones that take your orders.',
+  fighter: wingmanShip.fighter,
+}
+export const SHIP_CHOICES = [armor, sleek, drone, wingman]
 
 // Origin heights of the original primitive meshes (their centers) — the
 // game positions health bars etc. relative to these.

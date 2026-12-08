@@ -223,6 +223,7 @@ export const SHIP_ARCHETYPES = {
   sleek: { name: 'Interceptor', speedMult: 1.4, hpMult: 0.7, damageMult: 0.9 }, // fast, fragile
   armor: { name: 'Gunship', speedMult: 0.7, hpMult: 1.45, damageMult: 1.0 }, // slow, bulky
   drone: { name: 'Striker', speedMult: 1.0, hpMult: 1.0, damageMult: 1.5 }, // middle speed, high damage
+  wingman: { name: 'Escort', speedMult: 1.1, hpMult: 0.9, damageMult: 0.9 }, // its hornets do much of the work
 }
 
 // Flying into any enemy unit, mob, tower, or base is a real collision,

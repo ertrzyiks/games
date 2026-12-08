@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { TEAM } from './config.js'
+import { hornet as buildHornet } from './models/ships/wingman.js'
 
 // Shared, module-level geometry/materials — with a machine-gun fire rate
 // and potentially dozens of units attacking at once, allocating a fresh
@@ -196,9 +197,9 @@ export function createEffectsSystem(scene) {
   function trackVisual(obj) {
     const build = VISUAL_BUILDERS[obj.kind]
     if (!build) return
-    const { mesh, update } = build(obj)
+    const { mesh, update, shared } = build(obj)
     scene.add(mesh)
-    visuals.push({ obj, mesh, update: update ?? (() => {}) })
+    visuals.push({ obj, mesh, shared, update: update ?? (() => {}) })
   }
 
   // Tower telegraph line (see ai.js's towerStep) — one persistent line per
@@ -245,10 +246,13 @@ export function createEffectsSystem(scene) {
       const v = visuals[i]
       if (v.obj.done || (v.obj.until !== undefined && now >= v.obj.until)) {
         scene.remove(v.mesh)
-        v.mesh.traverse((o) => {
-          o.geometry?.dispose()
-          o.material?.dispose()
-        })
+        // Model-built visuals share cached geometry/materials — keep them.
+        if (!v.shared) {
+          v.mesh.traverse((o) => {
+            o.geometry?.dispose()
+            o.material?.dispose()
+          })
+        }
         visuals.splice(i, 1)
       } else {
         v.update(now)
@@ -333,6 +337,19 @@ export function createEffectsSystem(scene) {
   }
 }
 
+// The hornet model is ~0.85 u long; scaled so it reads beside the carrier.
+const HORNET_SCALE = 1.5
+const hornetTemplates = new Map()
+function hornetTemplate(team) {
+  if (!hornetTemplates.has(team)) {
+    const g = buildHornet(team)
+    g.position.y = 0 // the model lifts itself for the gallery; we place it ourselves
+    g.scale.setScalar(HORNET_SCALE)
+    hornetTemplates.set(team, g)
+  }
+  return hornetTemplates.get(team)
+}
+
 // One builder per trackVisual kind: returns the mesh (meshes own their
 // geometry/materials, disposed on removal) and an optional per-frame update.
 const VISUAL_BUILDERS = {
@@ -366,6 +383,31 @@ const VISUAL_BUILDERS = {
         lattice.material.opacity = 0.3 + 0.5 * health
         lattice.rotation.y = now / 1400
         lattice.rotation.x = now / 2300
+      },
+    }
+  },
+  // A Wingman hornet drone (specials/wingman.js): the carrier's escort
+  // model (models/ships/wingman.js), following obj.position / obj.heading.
+  // Every hornet clones one cached template per team, so geometry and
+  // materials are shared and never disposed.
+  hornet(obj) {
+    const mesh = new THREE.Group()
+    const body = hornetTemplate(obj.team).clone()
+    mesh.add(body)
+    const target = new THREE.Vector3()
+    const place = () => {
+      mesh.position.copy(obj.position)
+      mesh.lookAt(target.copy(obj.position).sub(obj.heading)) // lookAt aims +Z; the nose is -Z
+    }
+    place()
+    return {
+      mesh,
+      shared: true,
+      update(now) {
+        place()
+        // Diving hornets swell; screening ones pulse.
+        const s = obj.mode === 'dive' ? 1.2 : obj.mode === 'screen' ? 1.08 + 0.06 * Math.sin(now / 60) : 1
+        body.scale.setScalar(HORNET_SCALE * s)
       },
     }
   },

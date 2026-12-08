@@ -336,7 +336,10 @@ export class Simulation {
           onHit?.(target, point, at)
         }
       : onHit
-    return manualAttack(hero, this, now, aimRay, kitHit)
+    const fired = manualAttack(hero, this, now, aimRay, kitHit)
+    // ...and about every trigger pull that fired (Wingman's mirror fire).
+    if (fired) hero.kit.onGunFire?.(aimRay, now, this)
+    return fired
   }
 
   // Which slot ('slot1'..'slot3') `id` names for this hero: a slot id

@@ -9,6 +9,7 @@ import { HERO_ROLES, TEAM, SPECIAL_SLOTS, MODULE_CATALOG } from '../src/config.j
 import { BASTION } from '../src/specials/bastion.js'
 import { MISSILE_BOAT } from '../src/specials/missileBoat.js'
 import { LANCER } from '../src/specials/lancer.js'
+import { WINGMAN } from '../src/specials/wingman.js'
 
 const DT = 1 / 60
 
@@ -183,4 +184,49 @@ test('Ability Power scales the Lancer lance', () => {
   sim.useSpecial(player, 'slot1', 0)
   run(sim, 0, 600)
   assert.equal(before - target.hp, LANCER.lance.damage * 1.5)
+})
+
+test('Wingman: a full wing forms up beside the ship and gives covering fire', () => {
+  const { sim, player } = setup('wingman')
+  run(sim, 0, 200, { playerFrozen: true })
+  const { hornets } = player.kit.state
+  assert.equal(hornets.length, WINGMAN.count)
+  for (const h of hornets) assert.ok(h.position.distanceTo(player.position) < 9, 'flying in formation')
+  const foe = enemyHero(sim, 0, 10, -15)
+  const before = foe.hp
+  run(sim, 200, 1500, { playerFrozen: true })
+  assert.ok(foe.hp < before, 'covering fire hit the nearby enemy')
+})
+
+test('Wingman: Mirror Fire makes every hornet copy each gun shot', () => {
+  const { sim, player } = setup('wingman')
+  run(sim, 0, 100, { playerFrozen: true })
+  assert.equal(sim.useSpecial(player, 'slot1', 100), true)
+  const before = sim.projectiles.active.length
+  player.lastAttackAt = -Infinity
+  assert.equal(sim.fireGun(player, 120, null), true)
+  assert.equal(sim.projectiles.active.length - before, 2 + WINGMAN.count, 'twin guns plus one copy per hornet')
+})
+
+test('Wingman: Screen soaks hits with hornets before the hull', () => {
+  const { sim, player } = setup('wingman')
+  run(sim, 0, 100, { playerFrozen: true })
+  assert.equal(sim.useSpecial(player, 'slot2', 100), true)
+  const shooter = enemyHero(sim, 0, 10, -60)
+  player.takeDamage(WINGMAN.screen.absorb * 1.5, shooter, 150)
+  assert.equal(player.hp, player.maxHp, 'two hornets took it')
+  assert.equal(player.kit.state.hornets.length, WINGMAN.count - 1, 'one hornet spent')
+})
+
+test('Wingman: Dive Strike sends the wing into the target, then it rebuilds', () => {
+  const { sim, player } = setup('wingman')
+  run(sim, 0, 100, { playerFrozen: true })
+  const target = enemyHero(sim, 0, 10, -30)
+  const before = target.hp
+  assert.equal(sim.useSpecial(player, 'slot3', 100, { target }), true)
+  const now = run(sim, 100, 1500, { playerFrozen: true })
+  assert.ok(before - target.hp >= WINGMAN.count * WINGMAN.dive.damage, 'every hornet hit')
+  assert.equal(player.kit.state.hornets.length, 0)
+  run(sim, now, WINGMAN.rebuildMs + 100, { playerFrozen: true })
+  assert.equal(player.kit.state.hornets.length, 1, 'rebuilds one at a time')
 })

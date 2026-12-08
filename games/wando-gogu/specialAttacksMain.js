@@ -13,6 +13,8 @@ const SHIPS = {
   sleek: { label: 'Interceptor', model: 'Aero Sleek', icon: '🛩' },
   drone: { label: 'Striker', model: 'Swarm Drone', icon: '🎯' },
   any: { label: 'All ships', model: '', icon: '✳' },
+  // A new hero not yet paired with a ship model — the card shows its archetype.
+  new: { label: 'New hero', model: '', icon: '✨' },
 }
 const VERDICTS = [
   { id: 'like', label: '👍 Like' },
@@ -79,9 +81,13 @@ function renderToolbar() {
     data.rounds.map((r) => ({ value: r.round, label: `${r.round} (${data.sets.filter((s) => s.round === r.round).length})` })),
     'round'
   )
+  // The ship filter only matters when sets are tied to existing ships.
+  const shipGroup = document.getElementById('ship-chips')
+  const ships = ['armor', 'sleek', 'drone'].filter((id) => data.sets.some((s) => s.ship === id))
+  shipGroup.style.display = ships.length ? '' : 'none'
   buildChips(
-    document.getElementById('ship-chips'),
-    [{ value: 'all', label: 'All' }, ...['armor', 'sleek', 'drone'].map((id) => ({ value: id, label: `${SHIPS[id].icon} ${SHIPS[id].label}` }))],
+    shipGroup,
+    [{ value: 'all', label: 'All' }, ...ships.map((id) => ({ value: id, label: `${SHIPS[id].icon} ${SHIPS[id].label}` }))],
     'ship'
   )
   buildChips(
@@ -146,7 +152,11 @@ function setCard(set) {
       <span class="set-num">${set.baseline ? 'BASELINE' : `#${String(set.number).padStart(2, '0')}`}</span>
       <h2>${esc(set.name)}</h2>
       <div class="pills">
-        <span class="pill" title="Best-fit ship">${ship.icon} ${ship.label}${ship.model ? ` · ${ship.model}` : ''}</span>
+        ${
+          set.archetype
+            ? `<span class="pill" title="Archetype">${ship.icon} ${esc(set.archetype)}</span>`
+            : `<span class="pill" title="Best-fit ship">${ship.icon} ${ship.label}${ship.model ? ` · ${ship.model}` : ''}</span>`
+        }
         <span class="pill" title="Implementation complexity">⚙ ${esc(set.complexity)}</span>
       </div>
     </div>
@@ -255,7 +265,8 @@ function picksText() {
     lines.push('', `${VERDICTS.find((v) => v.id === verdict).label}:`)
     for (const s of sets) {
       const notes = reviewOf(s.id).notes?.trim()
-      lines.push(`- #${String(s.number).padStart(2, '0')} ${s.name} (${s.id}, ${SHIPS[s.ship]?.label})${notes ? `: ${notes}` : ''}`)
+      const kind = s.archetype ?? SHIPS[s.ship]?.label
+      lines.push(`- #${String(s.number).padStart(2, '0')} ${s.name} (${s.id}, ${kind})${notes ? `: ${notes}` : ''}`)
     }
   }
   const unreviewedWithNotes = roundSets().filter((s) => !reviewOf(s.id).verdict && reviewOf(s.id).notes?.trim())

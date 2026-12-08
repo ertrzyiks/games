@@ -7,6 +7,7 @@
 //   armor  Gunship      Hardlight Bastion Mk II  (bastion.js)
 //   drone  Striker      Missile Boat Mk II       (missileBoat.js)
 //   sleek  Interceptor  Lancer                   (lancer.js)
+//   wingman  Escort     Wingman Hornets          (wingman.js)
 //
 // A kit is { id, name, abilities: [3 × ability], ...optional hooks }.
 // An ability is { id, name, icon, color, desc, cooldownMs,
@@ -18,18 +19,21 @@
 //   update(world, dt, now)                    every tick, even while dead
 //   modifyIncomingDamage(amount, attacker, now) → amount
 //   onGunHit(target, now, world)              one of the hero's bolts landed
+//   onGunFire(aimRay, now, world)             the hero's gun just fired
 //   badges(now) → [text|null × 3]             small HUD readouts per slot
 //   onRespawn(now), dispose()
 import { createStandardKit } from './standard.js'
 import { createBastionKit } from './bastion.js'
 import { createMissileBoatKit } from './missileBoat.js'
 import { createLancerKit } from './lancer.js'
+import { createWingmanKit } from './wingman.js'
 
 const FACTORIES = {
   standard: createStandardKit,
   armor: createBastionKit,
   drone: createMissileBoatKit,
   sleek: createLancerKit,
+  wingman: createWingmanKit,
 }
 
 export const KIT_IDS = Object.keys(FACTORIES)
