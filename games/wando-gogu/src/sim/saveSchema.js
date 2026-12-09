@@ -16,7 +16,13 @@
 //
 // To change the format: bump SAVE_SCHEMA_VERSION, add a MIGRATIONS entry
 // that turns a save at the previous version into the new one (e.g. fill
-// in a new field's default), and update test/fixtures/save-shape.json.
+// in a new field's default), update test/fixtures/save-shape.json, and
+// keep saves of the new version for the ones after it to load:
+//   UPDATE_SAVE_FIXTURES=1 node --test test/oldSaves.test.js
+// Saves of every earlier version stay in test/fixtures/saves/ unchanged —
+// test/oldSaves.test.js loads each one through the migrations, restores
+// it and plays on, so a migration that breaks old saves fails there.
+// Delete an old version's saves only together with its migration.
 import { TEAM, HERO_ROLES } from '../config.js'
 
 export const SAVE_SCHEMA_VERSION = 1
