@@ -65,6 +65,28 @@ export function createPilotCamera(camera, hero) {
     get crashed() {
       return crash !== null
     },
+    // For a match restored with the player dead (main.js): picks the crash
+    // sequence up where it was rather than starting it over, so a reload
+    // mid-countdown doesn't reset it. Worked out from her death time —
+    // Hero.die sets deadUntil to death + RESPAWN_MS — so it needs nothing
+    // saved beyond the hero herself.
+    resume(now) {
+      if (hero.alive) return
+      const diedAt = hero.deadUntil - RESPAWN_MS
+      wasAlive = false
+      hero.mesh.visible = true
+      hero.mesh.rotation.set(0, -hero.yaw, 0, 'YXZ')
+      const t = Math.min(1, Math.max(0, (now - diedAt) / CRASH_FALL_MS))
+      if (t < 1) {
+        // Still falling: carry on from the height she'd reached.
+        crash = { phase: 'falling', fallStart: diedAt, startY: hero.position.y / (1 - t * t) }
+      } else {
+        hero.position.y = 0.3
+        hero.mesh.rotation.x = -1.1
+        hero.syncMesh()
+        crash = { phase: 'grounded', crashPoint: hero.position.clone(), countdownStart: diedAt + CRASH_FALL_MS }
+      }
+    },
     // Seconds left on the grounded countdown, or null.
     respawnSeconds(now) {
       return crash?.phase === 'grounded' ? Math.ceil((RESPAWN_MS - (now - crash.countdownStart)) / 1000) : null

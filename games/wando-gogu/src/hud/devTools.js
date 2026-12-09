@@ -19,6 +19,7 @@ export function createDevTools(root) {
   let debugButton = null
   let debugPanel = null
   let refreshDataButton = null
+  let newMatchButton = null
   let setDevItemActive = () => {}
   if (import.meta.env.DEV) {
     // One round, solid button (same look as the game's own circular
@@ -92,6 +93,10 @@ export function createDevTools(root) {
     // pull a saved change in without losing the running match.
     refreshDataButton = makeDevItem('🔄  Refresh Game Data')
 
+    // The match is saved across page reloads (game/matchStore.js), so a
+    // plain reload no longer starts over — this does.
+    newMatchButton = makeDevItem('🆕  New Match')
+
     debugPanel = document.createElement('div')
     // z-index pinned above every other HUD layer (nothing else in this file
     // sets one, so default DOM-order stacking would otherwise put later-
@@ -107,6 +112,7 @@ export function createDevTools(root) {
     debugButton,
     setDevItemActive,
     refreshDataButton,
+    newMatchButton,
     setDebugPanelVisible(visible) {
       if (debugPanel) debugPanel.style.display = visible ? 'block' : 'none'
     },

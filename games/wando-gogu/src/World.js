@@ -167,11 +167,11 @@ export class World extends Simulation {
   async reloadModels() {
     const fresh = await fetch('/api/model-assignments').then((r) => r.json())
     reloadModelAssignments(fresh)
-    for (const mob of this.mobs) this._swapMesh(mob, () => createMobMesh(mob.team))
-    for (const tower of this.towers) this._swapMesh(tower, () => createTowerMesh(tower.team))
-    for (const stronghold of Object.values(this.strongholds)) this._swapMesh(stronghold, () => createBaseMesh(stronghold.team))
+    for (const mob of this.mobs) this.swapMesh(mob, () => createMobMesh(mob.team))
+    for (const tower of this.towers) this.swapMesh(tower, () => createTowerMesh(tower.team))
+    for (const stronghold of Object.values(this.strongholds)) this.swapMesh(stronghold, () => createBaseMesh(stronghold.team))
     for (const hero of this.heroes) {
-      if (!hero.isPlayer) this._swapMesh(hero, () => createPlayerShipMesh(hero.team))
+      if (!hero.isPlayer) this.swapMesh(hero, () => createPlayerShipMesh(hero.team))
     }
   }
 
@@ -180,7 +180,7 @@ export class World extends Simulation {
   // bakeUnit), and the health bar is re-parented so it doesn't vanish with
   // the old mesh. Gameplay is unaffected: position and hitbox live on the
   // unit, not the mesh.
-  _swapMesh(unit, buildMesh) {
+  swapMesh(unit, buildMesh) {
     const old = unit.mesh
     const next = buildMesh()
     next.position.copy(unit.position)
