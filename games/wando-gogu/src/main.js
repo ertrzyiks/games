@@ -1,5 +1,7 @@
 import * as THREE from 'three'
 import { World } from './World.js'
+import { Simulation } from './sim/Simulation.js'
+import { getTreesForUnitType } from './aiTrees/registry.js'
 import { Hero } from './entities/Hero.js'
 import {
   createGround,
@@ -65,7 +67,13 @@ scene.add(createLanePaths(LANE_X, LANE_LENGTH, LANE_WIDTH, LANE_BRANCH_DIST))
 scene.add(createScenery(ARENA_HALF_WIDTH, LANE_HALF))
 scene.add(createValleyDecor(LANE_X, LANE_WIDTH, ARENA_HALF_WIDTH, LANE_HALF))
 
-const world = new World(scene)
+// Every enabled AI tree (aiTrees/assignments.json), the same for both teams.
+const trees = Simulation.sameTreesForBothTeams({
+  mob: getTreesForUnitType('mob'),
+  tower: getTreesForUnitType('tower'),
+  hero: getTreesForUnitType('hero'),
+})
+const world = new World(scene, { trees })
 
 // Strongholds and two guarded towers per lane per side, then each side's
 // three heroes (sim/Simulation.js — the same setup the headless match

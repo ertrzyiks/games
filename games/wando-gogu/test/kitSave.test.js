@@ -3,33 +3,13 @@ import assert from 'node:assert/strict'
 import { Simulation } from '../src/sim/Simulation.js'
 import { Hero } from '../src/entities/Hero.js'
 import { createKit, KIT_IDS } from '../src/specials/index.js'
-import { steerToward } from '../src/ai.js'
-import { HERO_ROLES, TEAM, SPECIAL_SLOTS, ABILITY_MAX_TIER, otherTeam } from '../src/config.js'
+import { HERO_ROLES, TEAM, SPECIAL_SLOTS, ABILITY_MAX_TIER } from '../src/config.js'
 import { seedRandom } from '../src/rng.js'
-import { defaultAssignments } from './helpers.js'
+import { defaultAssignments, pilotTick as tick } from './helpers.js'
 
 // Every special kit's own state (charge meters, hornets, bombs, locks...)
 // survives a save: a match saved mid-fight, with the kit busy, plays on
 // exactly as it would have.
-
-const DT = 0.05
-const DT_MS = 50
-
-// A scripted pilot: flies at the enemy base, fires the gun in bursts and
-// uses every special the moment it's ready, on the nearest enemy. Only
-// reads the match, so the same match always gets the same inputs.
-function tick(sim, now) {
-  const hero = sim.heroes.find((h) => h.isPlayer)
-  if (!hero.alive && now >= hero.deadUntil) hero.respawn(now) // pilotCamera's job in the live game
-  if (hero.alive) {
-    steerToward(hero, sim.strongholds[otherTeam(hero.team)].position)
-    if (Math.round(now / DT_MS) % 80 < 25) sim.fireGun(hero, now, null)
-    const target = sim.nearestEnemyInRadius(hero, 60)
-    for (const slot of SPECIAL_SLOTS) sim.useSpecial(hero, slot, now, { target })
-  }
-  sim.update(DT, now)
-  return now + DT_MS
-}
 
 function run(sim, ticks, now) {
   for (let i = 0; i < ticks; i++) now = tick(sim, now)

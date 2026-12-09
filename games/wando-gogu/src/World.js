@@ -1,18 +1,9 @@
 import { Simulation } from './sim/Simulation.js'
 import { createEffectsSystem } from './effects.js'
 import { createRubbleMesh, createMobMesh, createTowerMesh, createBaseMesh, createPlayerShipMesh, reloadModelAssignments } from './visuals.js'
-import { getTreesForUnitType } from './aiTrees/registry.js'
 import { tagTreeRoot } from './aiTrees/treeIds.js'
 import { terrainHeightAt } from './terrain.js'
 import { TEAM, MAX_LOG_ENTRIES } from './config.js'
-
-function enabledTrees() {
-  return Simulation.sameTreesForBothTeams({
-    mob: getTreesForUnitType('mob'),
-    tower: getTreesForUnitType('tower'),
-    hero: getTreesForUnitType('hero'),
-  })
-}
 
 // The live game: the shared match rules (sim/Simulation.js) plus what only
 // a played match has — the Three.js scene, the kill log, and the dev-only
@@ -21,8 +12,11 @@ function enabledTrees() {
 // simulator and editor sandbox get them too.
 // See .scratch/wando-gogu-arts/map.md.
 export class World extends Simulation {
-  constructor(scene) {
-    super({ trees: enabledTrees() })
+  // `trees` as for Simulation — main.js passes the enabled ones from
+  // aiTrees/registry.js (kept out of this file: it needs Vite, and World
+  // loads in plain Node for the tests).
+  constructor(scene, { trees = {} } = {}) {
+    super({ trees })
     this.scene = scene
     // The match's own clock, in ms: every `now` the live game hands the
     // simulation, controls, camera and HUD. Advanced only by advanceClock
